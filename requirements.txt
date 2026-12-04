@@ -1,0 +1,2 @@
+# Modules Qt de base (QtCore, QtGui, QtWidgets) : bien plus léger que le paquet PySide6 complet
+PySide6-Essentials>=6.7
