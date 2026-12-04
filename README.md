@@ -9,13 +9,29 @@ détails, comme le menu **Détails** de l'analyse V2 de l'application.
 
 ## Installation
 
+### Pour les utilisateurs (sans Python)
+
+Décompressez `AnalyseurNR-<version>.zip` où vous voulez, puis lancez `AnalyseurNR\AnalyseurNR.exe`.
+Rien d'autre à installer. Gardez l'exe dans son dossier : il a besoin des fichiers à côté de lui.
+
+### Pour le développement
+
 Prérequis : Python 3.11 ou plus récent.
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt     # requirements.txt suffit si on ne construit pas l'exe
 ```
+
+### Construire l'exécutable Windows
+
+```powershell
+.\build.ps1             # lance les tests, puis produit dist\AnalyseurNR\ et dist\AnalyseurNR-<version>.zip
+.\build.ps1 -OneFile    # variante : un seul fichier dist\AnalyseurNR.exe (démarrage plus lent)
+```
+
+Le dossier fait environ 100 Mo (Qt compris). La version vient de `analyzeur_nr/__init__.py`.
 
 ## Lancement
 
@@ -114,4 +130,6 @@ Le détail des marqueurs (A2/A3, D3, E3, F3…) est documenté en tête de `anal
 2. Génération des rapports **RS** et **RDH** (TXT et JSON), comme l'application.
 3. Relèves **V1** (dossier `NR<n>/` avec ENERGIE, TENS, EVENT, SOLDE, RECHARGE, FONC).
 4. Relèves **CPF** (`CPF_NR<n>.txt`).
-5. Export Excel et exécutable Windows (PyInstaller).
+5. Export Excel.
+
+Fait : exécutable Windows (PyInstaller, `build.ps1`).

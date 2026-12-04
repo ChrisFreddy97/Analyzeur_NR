@@ -14,6 +14,7 @@ Logiciel PC (Python 3.11 + PySide6-Essentials) d'analyse des relèves de l'appli
 ```powershell
 .\.venv\Scripts\python.exe main.py [dossier_releve]           # lancer
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v   # tests
+.\build.ps1                                                   # exécutable Windows (dist\)
 ```
 
 ## Architecture
@@ -40,10 +41,11 @@ Logiciel PC (Python 3.11 + PySide6-Essentials) d'analyse des relèves de l'appli
 ## État (décembre 2026)
 
 Fait (v0.1) : import V2 et tableaux Détails (Énergie avec ∑ Clients, Crédit, Tension, Évènements NR,
-Évènements clients, Recharges), filtres, export CSV.
+Évènements clients, Recharges), filtres, export CSV. Exécutable Windows : `build.ps1` (PyInstaller,
+mode dossier + zip ; `requirements-dev.txt`).
 
 À faire, dans l'ordre : vues Technique et Commerciale V2, rapports RS/RDH (TXT et JSON), relèves V1,
-relèves CPF, export Excel, exécutable Windows (PyInstaller).
+relèves CPF, export Excel.
 
 ## Points ouverts (à confirmer avec le firmware ou l'utilisateur)
 
