@@ -40,12 +40,20 @@ Logiciel PC (Python 3.11 + PySide6-Essentials) d'analyse des relèves de l'appli
 
 ## État (décembre 2026)
 
-Fait (v0.1) : import V2 et tableaux Détails (Énergie avec ∑ Clients, Crédit, Tension, Évènements NR,
-Évènements clients, Recharges), filtres, export CSV. Exécutable Windows : `build.ps1` (PyInstaller,
-mode dossier + zip ; `requirements-dev.txt`).
+Fait (v0.2) : import V2 et tableaux Détails (Énergie avec ∑ Clients, Crédit, Tension, Évènements NR,
+Évènements clients, Recharges), filtres. Vues Technique et Commerciale
+(`v2/technique.py`, `v2/commerciale.py`, `ui/tech_view.py`, `ui/comm_view.py`). Vue Énergie horaire,
+propre à l'analyseur, voulue par l'utilisateur hors des vues Technique et Commerciale : plusieurs
+clients, conso. par heure par défaut, 7 jours au plus (`v2/horaire.py`, `ui/hourly_view.py`). Exécutable Windows :
+`build.ps1` (PyInstaller, mode dossier + zip ; `requirements-dev.txt`).
 
-À faire, dans l'ordre : vues Technique et Commerciale V2, rapports RS/RDH (TXT et JSON), relèves V1,
-relèves CPF, export Excel.
+Pas d'export CSV : retiré à la demande de l'utilisateur (l'export Excel reste à faire).
+
+Interface : thème clair **blanc et vert** demandé par l'utilisateur, police moderne (Segoe UI
+Variable), défini dans `ui/theme.py` ; garder ce style pour les nouvelles vues (cartes `Card`,
+tuiles `StatTile`, graphiques de `ui/charts.py`). Pas de QtCharts (absent de PySide6-Essentials).
+
+À faire, dans l'ordre : rapports RS/RDH (TXT et JSON), relèves V1, relèves CPF, export Excel.
 
 ## Points ouverts (à confirmer avec le firmware ou l'utilisateur)
 
@@ -54,4 +62,6 @@ relèves CPF, export Excel.
 - L'heure des valeurs E, C et T est reconstituée (+1 h par bloc) : un bloc manquant décale les heures.
 - Les relèves réelles disponibles n'avaient pas de fichiers EvNR, EC ni R : ces vues ne sont testées
   que sur des données fabriquées.
+- Vue Commerciale : jours analysés = dates distinctes du crédit (l'application compte une entrée par
+  valeur de crédit, donc jusqu'à 24 par jour). Écart volontaire listé dans le README, à valider.
 - V1 : les évènements sont comptés par ligne, pas avec le compteur (dernier champ) ; choix à valider.

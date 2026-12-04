@@ -10,12 +10,14 @@ from pathlib import Path
 from PySide6.QtWidgets import QApplication
 
 from analyzeur_nr.ui.main_window import MainWindow
+from analyzeur_nr.ui.theme import apply_theme
 
 
 def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("Analyseur NR")
     app.setOrganizationName("Nanoe")
+    apply_theme(app)
     window = MainWindow()
     window.show()
     if len(sys.argv) > 1:

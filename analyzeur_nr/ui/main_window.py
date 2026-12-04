@@ -1,37 +1,39 @@
-"""Fenêtre principale : import d'un dossier de relève et tableaux de détails."""
+"""Fenêtre principale : import d'un dossier de relève, vues Technique / Commerciale et tableaux de détails."""
 
 from __future__ import annotations
 
-import csv
+from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, Qt
+from PySide6.QtCore import QSettings, QSize, Qt
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QButtonGroup, QComboBox, QFileDialog, QHBoxLayout,
     QHeaderView, QLabel, QListWidget, QListWidgetItem, QMainWindow, QMessageBox,
-    QPushButton, QSplitter, QStackedWidget, QTabBar, QTableView, QToolBar, QVBoxLayout, QWidget,
+    QPushButton, QStackedWidget, QTabBar, QTableView, QToolBar, QVBoxLayout, QWidget,
 )
 
 from ..v2 import details
+from ..v2.commerciale import build_comm_summary
 from ..v2.constants import CLIENTS
 from ..v2.details import ALL, SUM, View
 from ..v2.releve import NotAV2Releve, ReleveV2, is_v2_folder, load_releve
+from ..v2.technique import build_tech_summary
+from . import theme
+from .comm_view import CommView
+from .hourly_view import HourlyView
 from .table_model import DetailsTableModel
+from .tech_view import TechView
 
 APP_TITLE = "Analyseur NR"
 
-STYLE = """
-QListWidget#nav { background: #1F2A36; color: #DDE3EA; border: none; font-size: 14px; }
-QListWidget#nav::item { padding: 10px 14px; }
-QListWidget#nav::item:selected { background: #2E7D32; color: white; }
-QLabel#title { font-size: 18px; font-weight: bold; }
-QLabel#subtitle { color: #555; }
-QLabel#badge { background: #2E7D32; color: white; border-radius: 9px; padding: 2px 10px; font-weight: bold; }
-QPushButton[period="true"] { padding: 4px 12px; border: 1px solid #9E9E9E; border-radius: 4px; background: white; }
-QPushButton[period="true"]:checked { background: #2E7D32; color: white; border-color: #2E7D32; }
-QLabel#placeholder { color: #777; font-size: 15px; }
-"""
+# Vues d'analyse (en plus des vues de détails de ``View``)
+TECH = "Technique"
+COMM = "Commerciale"
+HOURLY = "Énergie horaire"
+
+# Vues de détails de la barre latérale. Crédit n'y est pas : il est déjà dans la vue Commerciale.
+NAV_DETAILS = [v for v in View if v is not View.CREDIT]
 
 
 def detect_releve_type(folder: Path) -> str | None:
@@ -48,17 +50,20 @@ def detect_releve_type(folder: Path) -> str | None:
     return None
 
 
+def _view_name(view) -> str:
+    return view if isinstance(view, str) else view.value
+
+
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle(APP_TITLE)
-        self.resize(1200, 760)
+        self.resize(1280, 820)
         self.setAcceptDrops(True)
-        self.setStyleSheet(STYLE)
 
         self.releve: ReleveV2 | None = None
-        self.view = View.ENERGY
-        self.client = SUM
+        self.view: View | str = TECH      # vue par défaut, comme l'application
+        self.client = "01"
         self.days: int | None = details.DEFAULT_PERIOD
         self.settings = QSettings("Nanoe", "AnalyseurNR")
 
@@ -73,40 +78,47 @@ class MainWindow(QMainWindow):
     def _build_toolbar(self) -> None:
         tb = QToolBar("Principal")
         tb.setMovable(False)
+        tb.setIconSize(QSize(18, 18))
         self.addToolBar(tb)
 
-        act_import = QAction("📂  Importer un dossier…", self)
+        brand = QLabel("Analyseur NR")
+        brand.setObjectName("brand")
+        tb.addWidget(brand)
+
+        act_import = QAction("Importer un dossier…", self)
         act_import.setShortcut(QKeySequence.StandardKey.Open)
+        act_import.setToolTip("Importer un dossier de relève (Ctrl+O)")
         act_import.triggered.connect(self.choose_folder)
         tb.addAction(act_import)
 
-        self.act_export = QAction("💾  Exporter le tableau (CSV)…", self)
-        self.act_export.setShortcut(QKeySequence("Ctrl+E"))
-        self.act_export.triggered.connect(self.export_csv)
-        self.act_export.setEnabled(False)
-        tb.addAction(self.act_export)
-
     def _build_ui(self) -> None:
-        splitter = QSplitter(Qt.Orientation.Horizontal)
+        central = QWidget()
+        root = QHBoxLayout(central)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
 
-        # Barre latérale : vues de détails (comme le menu « Détails » de l'application)
+        # Barre latérale : analyses puis détails (comme le menu de l'application)
         self.nav = QListWidget()
         self.nav.setObjectName("nav")
-        self.nav.setFixedWidth(240)
+        self.nav.setFixedWidth(230)
         self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        for v in View:
-            item = QListWidgetItem(v.value)
-            item.setData(Qt.ItemDataRole.UserRole, v)
-            self.nav.addItem(item)
-        self.nav.setCurrentRow(0)
+        self._add_nav_section("ANALYSE")
+        for v in (TECH, COMM, HOURLY):
+            self._add_nav_item(v)
+        self._add_nav_section("DÉTAILS")
+        for v in NAV_DETAILS:
+            self._add_nav_item(v)
+        self._select_nav(self.view)
         self.nav.currentItemChanged.connect(self._on_view_changed)
         self.nav.setEnabled(False)
-        splitter.addWidget(self.nav)
+        root.addWidget(self.nav)
 
         # Zone principale
         main = QWidget()
+        main.setObjectName("page")
         lay = QVBoxLayout(main)
-        lay.setContentsMargins(14, 10, 14, 10)
+        lay.setContentsMargins(24, 16, 20, 12)
+        lay.setSpacing(8)
 
         head = QHBoxLayout()
         self.lbl_title = QLabel(APP_TITLE)
@@ -115,42 +127,46 @@ class MainWindow(QMainWindow):
         self.lbl_badge.setObjectName("badge")
         self.lbl_badge.hide()
         head.addWidget(self.lbl_title)
+        head.addSpacing(6)
         head.addWidget(self.lbl_badge)
         head.addStretch()
         lay.addLayout(head)
 
+        # Une seule ligne : période affichée, dates de la relève, tension instantanée
+        # (les forfaits sont dans les onglets clients, inutile de les répéter ici)
         self.lbl_period = QLabel()
         self.lbl_period.setObjectName("subtitle")
-        self.lbl_info = QLabel()
-        self.lbl_info.setObjectName("subtitle")
+        self.lbl_period.setTextFormat(Qt.TextFormat.RichText)
         lay.addWidget(self.lbl_period)
-        lay.addWidget(self.lbl_info)
 
-        # Onglets clients (Énergie : ∑ Clients + 6 clients ; Crédit : 6 clients)
+        # Onglets clients (Énergie : ∑ Clients + 6 clients ; Crédit et Commerciale : 6 clients)
         self.tabs = QTabBar()
         self.tabs.setExpanding(False)
+        self.tabs.setDrawBase(False)
         self.tabs.currentChanged.connect(self._on_tab_changed)
         lay.addWidget(self.tabs)
 
         # Filtres
         filters = QHBoxLayout()
-        filters.addWidget(QLabel("Période :"))
+        filters.setSpacing(6)
+        self.lbl_period_filter = QLabel("Période")
+        filters.addWidget(self.lbl_period_filter)
         self.period_group = QButtonGroup(self)
         self.period_group.setExclusive(True)
         for idx, (label, days) in enumerate(details.PERIOD_FILTERS):
             b = QPushButton(label)
             b.setCheckable(True)
-            b.setProperty("period", True)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setChecked(days == self.days)
             self.period_group.addButton(b, idx)
             filters.addWidget(b)
         self.period_group.idClicked.connect(self._on_period_changed)
 
         filters.addSpacing(18)
-        self.lbl_state = QLabel("État :")
+        self.lbl_state = QLabel("État")
         self.cmb_state = QComboBox()
         self.cmb_state.currentIndexChanged.connect(self.refresh)
-        self.lbl_client = QLabel("Client :")
+        self.lbl_client = QLabel("Client")
         self.cmb_client = QComboBox()
         self.cmb_client.addItem("TOUS", ALL)
         for c in CLIENTS:
@@ -163,31 +179,60 @@ class MainWindow(QMainWindow):
         self.lbl_count.setObjectName("subtitle")
         filters.addWidget(self.lbl_count)
         lay.addLayout(filters)
+        lay.addSpacing(4)
 
-        # Tableau / message
+        # Pages : tableau de détails, message, vue Technique, vue Commerciale
         self.model = DetailsTableModel(self)
         self.table = QTableView()
         self.table.setModel(self.model)
         self.table.setAlternatingRowColors(True)
+        self.table.setShowGrid(False)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        self.table.verticalHeader().setDefaultSectionSize(24)
+        self.table.verticalHeader().setDefaultSectionSize(30)
+        self.table.verticalHeader().hide()
 
         self.placeholder = QLabel()
         self.placeholder.setObjectName("placeholder")
         self.placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.placeholder.setWordWrap(True)
 
+        self.tech_view = TechView()
+        self.comm_view = CommView()
+        self.hourly_view = HourlyView()
+        self.hourly_view.changed.connect(self._update_header)
+
         self.stack = QStackedWidget()
-        self.stack.addWidget(self.table)
-        self.stack.addWidget(self.placeholder)
+        for w in (self.table, self.placeholder, self.tech_view, self.comm_view, self.hourly_view):
+            self.stack.addWidget(w)
         lay.addWidget(self.stack, 1)
 
-        splitter.addWidget(main)
-        splitter.setStretchFactor(1, 1)
-        self.setCentralWidget(splitter)
+        root.addWidget(main, 1)
+        self.setCentralWidget(central)
         self._update_controls()
+
+    def _add_nav_section(self, title: str) -> None:
+        item = QListWidgetItem(title)
+        item.setFlags(Qt.ItemFlag.NoItemFlags)
+        font = item.font()
+        font.setPointSizeF(8)
+        font.setBold(True)
+        font.setLetterSpacing(font.SpacingType.AbsoluteSpacing, 1.2)
+        item.setFont(font)
+        item.setSizeHint(QSize(0, 34))
+        self.nav.addItem(item)
+
+    def _add_nav_item(self, view: View | str) -> None:
+        item = QListWidgetItem(_view_name(view))
+        item.setData(Qt.ItemDataRole.UserRole, view)
+        self.nav.addItem(item)
+
+    def _select_nav(self, view: View | str) -> None:
+        for i in range(self.nav.count()):
+            if self.nav.item(i).data(Qt.ItemDataRole.UserRole) == view:
+                self.nav.setCurrentRow(i)
+                return
 
     # ------------------------------------------------------------ Import
     def choose_folder(self) -> None:
@@ -223,15 +268,19 @@ class MainWindow(QMainWindow):
         self.releve = releve
         self.setWindowTitle(f"{APP_TITLE} — {folder.name}")
         self.nav.setEnabled(True)
-        self.act_export.setEnabled(True)
         missing = [k for k in ("T", "EvNR", "EC", "R") if not releve.has_file(k)]
         msg = f"Relève NR {releve.nr} chargée : {len(releve.files)} fichier(s) de données"
         if missing:
             msg += f" — absents : {', '.join(missing)}"
         self.statusBar().showMessage(msg)
 
-        self.view = View.ENERGY
-        self.nav.setCurrentRow(0)
+        self.hourly_view.set_releve(releve)
+        # Vue Technique à l'ouverture, comme l'application
+        self.view = TECH
+        self.client = "01"
+        self.nav.blockSignals(True)
+        self._select_nav(TECH)
+        self.nav.blockSignals(False)
         self._update_controls()
         self.refresh()
 
@@ -250,16 +299,23 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------ Événements
     def _on_view_changed(self, current: QListWidgetItem | None, _previous=None) -> None:
-        if current is None:
+        if current is None or current.data(Qt.ItemDataRole.UserRole) is None:
             return
         self.view = current.data(Qt.ItemDataRole.UserRole)
         # Comme l'application : ∑ Clients par défaut pour l'énergie, client 01 sinon
-        self.client = SUM if self.view is View.ENERGY else "01"
+        self.client = SUM if self.view is View.ENERGY else ("01" if self.client == SUM else self.client)
         self._update_controls()
         self.refresh()
 
+    def _client_tabs(self) -> list[str]:
+        if self.view == COMM:
+            return list(CLIENTS)
+        if isinstance(self.view, View):
+            return details.client_tabs(self.view)
+        return []
+
     def _on_tab_changed(self, index: int) -> None:
-        tabs = details.client_tabs(self.view)
+        tabs = self._client_tabs()
         if 0 <= index < len(tabs):
             self.client = tabs[index]
             self.refresh()
@@ -279,7 +335,9 @@ class MainWindow(QMainWindow):
         self.tabs.blockSignals(True)
         while self.tabs.count():
             self.tabs.removeTab(0)
-        tabs = details.client_tabs(self.view)
+        tabs = self._client_tabs()
+        if tabs and self.client not in tabs:
+            self.client = tabs[0]
         for c in tabs:
             if c == SUM:
                 self.tabs.addTab("∑ Clients")
@@ -290,7 +348,8 @@ class MainWindow(QMainWindow):
         self.tabs.setVisible(bool(tabs))
         self.tabs.blockSignals(False)
 
-        states = details.STATE_FILTERS.get(self.view)
+        is_details = isinstance(self.view, View)
+        states = details.STATE_FILTERS.get(self.view) if is_details else None
         self.cmb_state.blockSignals(True)
         self.cmb_state.clear()
         for s in states or []:
@@ -299,61 +358,73 @@ class MainWindow(QMainWindow):
         self.lbl_state.setVisible(bool(states))
         self.cmb_state.setVisible(bool(states))
 
-        show_client = details.has_client_filter(self.view)
+        show_client = is_details and details.has_client_filter(self.view)
         self.cmb_client.blockSignals(True)
         self.cmb_client.setCurrentIndex(0)
         self.cmb_client.blockSignals(False)
         self.lbl_client.setVisible(show_client)
         self.cmb_client.setVisible(show_client)
+        self.lbl_count.setVisible(is_details)
+        # La vue Énergie horaire a son propre intervalle (7 jours au plus)
+        show_period = self.view != HOURLY
+        self.lbl_period_filter.setVisible(show_period)
+        for b in self.period_group.buttons():
+            b.setVisible(show_period)
 
     def refresh(self) -> None:
         r = self.releve
         if r is None:
             return
+
+        self._update_header()
+
+        if self.view == HOURLY:
+            self.stack.setCurrentWidget(self.hourly_view)
+            return
+        if self.view == TECH:
+            self.tech_view.set_summary(build_tech_summary(r, self.days))
+            self.stack.setCurrentWidget(self.tech_view)
+            return
+        if self.view == COMM:
+            self.comm_view.set_summary(build_comm_summary(r, self.client, self.days))
+            self.stack.setCurrentWidget(self.comm_view)
+            return
+
         state = self.cmb_state.currentData() or ALL
         client_filter = self.cmb_client.currentData() if details.has_client_filter(self.view) else ALL
         table = details.build_table(r, self.view, self.client, self.days, state, client_filter or ALL)
         self.model.set_table(table)
-
-        self.lbl_title.setText(f"NR {r.nr} — {self.view.value}")
-        period = details.displayed_period(r, self.days)
-        self.lbl_period.setText(f"{period.label()}   (relève du {r.start:%d/%m/%Y} au {r.end:%d/%m/%Y})")
-        self.lbl_badge.setText(f"{period.days} jours")
-        self.lbl_badge.show()
-        info = []
-        if r.voltage_inst:
-            info.append(f"Tension instantanée : {r.voltage_inst}" + (f" (le {r.voltage_date})" if r.voltage_date else ""))
-        if r.forfaits:
-            info.append("Forfaits : " + ", ".join(f"Cl.{c} {f}" for c, f in sorted(r.forfaits.items())))
-        self.lbl_info.setText("   •   ".join(info))
-
         self.lbl_count.setText(f"{len(table.rows)} ligne(s)")
         if table.rows:
             self.stack.setCurrentWidget(self.table)
         else:
             self._show_placeholder(table.empty_message)
 
+    def _update_header(self) -> None:
+        """Titre, badge du nombre de jours et ligne période / relève / tension instantanée."""
+        r = self.releve
+        if r is None:
+            return
+        self.lbl_title.setText(f"NR {r.nr} — {_view_name(self.view)}")
+        period = details.displayed_period(r, self.days)
+        if self.view == HOURLY and self.hourly_view.data is not None:
+            d = self.hourly_view.data
+            period = details.Period(datetime.combine(d.start, datetime.min.time()),
+                                    datetime.combine(d.end, datetime.max.time()))
+        self.lbl_badge.setText(f"{period.days} jour{'s' if period.days > 1 else ''}")
+        self.lbl_badge.show()
+
+        def item(label: str, value: str) -> str:
+            return f"{label}&nbsp; <span style='color:{theme.TEXT}; font-weight:600'>{value}</span>"
+
+        parts = [item("Période", f"{period.start:%d/%m/%Y} → {period.end:%d/%m/%Y}")]
+        if period.start.date() != r.start.date():
+            parts.append(item("Relève", f"{r.start:%d/%m/%Y} → {r.end:%d/%m/%Y}"))
+        if r.voltage_inst:
+            when = f" ({r.voltage_date})" if r.voltage_date else ""
+            parts.append(item("Tension instantanée", f"{r.voltage_inst}{when}"))
+        self.lbl_period.setText("&nbsp;&nbsp;&nbsp;·&nbsp;&nbsp;&nbsp;".join(parts))
+
     def _show_placeholder(self, text: str) -> None:
         self.placeholder.setText(text)
         self.stack.setCurrentWidget(self.placeholder)
-
-    # ------------------------------------------------------------ Export
-    def export_csv(self) -> None:
-        table = self.model.table
-        if not table.rows or self.releve is None:
-            QMessageBox.information(self, APP_TITLE, "Le tableau affiché est vide.")
-            return
-        suffix = f"_{self.client}" if details.client_tabs(self.view) else ""
-        default = f"{self.releve.folder.name}_{self.view.name.lower()}{suffix}.csv"
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Exporter le tableau", str(Path(self.settings.value("last_dir", str(Path.home()))) / default),
-            "CSV (*.csv)",
-        )
-        if not path:
-            return
-        # Séparateur « ; » et BOM UTF-8 : ouverture directe dans Excel (version française)
-        with open(path, "w", newline="", encoding="utf-8-sig") as f:
-            w = csv.writer(f, delimiter=";")
-            w.writerow(table.columns)
-            w.writerows(table.rows)
-        self.statusBar().showMessage(f"Tableau exporté : {path}", 6000)
