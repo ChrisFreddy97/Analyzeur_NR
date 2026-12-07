@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QPushButton, QStackedWidget, QTabBar, QTableView, QToolBar, QVBoxLayout, QWidget,
 )
 
+from .. import APP_NAME, __version__
 from ..v1.conversion import load_v1_as_v2
 from ..v1.releve import NotAV1Releve, is_v1_name, looks_like_v1
 from ..v2 import details
@@ -29,7 +30,7 @@ from .tech_view import TechView
 from .icon import Logo, app_icon
 from .welcome import WelcomePage
 
-APP_TITLE = "Traitement des relèves NR"
+APP_TITLE = f"{APP_NAME} {__version__}"
 
 # Vues d'analyse (en plus des vues de détails de ``View``)
 TECH = "Technique"

@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
     QButtonGroup, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
 
+from .. import APP_NAME, __version__
 from . import theme
 from .icon import Logo
 
@@ -145,7 +146,7 @@ class WelcomePage(QWidget):
         logo_row.addStretch()
         col.addLayout(logo_row)
 
-        title = QLabel("Traitement des relèves NR")
+        title = QLabel(APP_NAME)
         title.setObjectName("heroTitle")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         col.addWidget(title)
@@ -197,6 +198,12 @@ class WelcomePage(QWidget):
         row.addStretch()
         outer.addLayout(row)
         outer.addStretch(3)
+
+        version = QLabel(f"Version {__version__}")
+        version.setObjectName("heroSubtitle")
+        version.setStyleSheet("font-size: 9pt;")
+        version.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        outer.addWidget(version)
         self.set_kind("V2")
 
     def set_kind(self, kind: str, emit: bool = False) -> None:

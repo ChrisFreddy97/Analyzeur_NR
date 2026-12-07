@@ -4,15 +4,23 @@ Logiciel PC d'analyse des relèves NanoConnect. On importe directement le dossie
 depuis le téléphone (`Documents/NanoConnect/...`). Le logiciel la décode et affiche les analyses
 **Technique** et **Commerciale** et les tableaux de **Détails**, comme l'analyse V2 de l'application.
 
-> **État : version 0.2.** Relèves **V2** et **V1** prises en charge. Les relèves CPF sont reconnues
+> **État : version 0.3** (voir [CHANGELOG.md](CHANGELOG.md)). Relèves **V2** et **V1** prises en charge. Les relèves CPF sont reconnues
 > mais pas encore analysées.
 
 ## Installation
 
 ### Pour les utilisateurs (sans Python)
 
-Décompressez `TraitementRelevesNR-<version>.zip` où vous voulez, puis lancez `TraitementRelevesNR\TraitementRelevesNR.exe`.
-Rien d'autre à installer. Gardez l'exe dans son dossier : il a besoin des fichiers à côté de lui.
+Lancez `TraitementRelevesNR-Setup-<version>.exe` et suivez l'assistant. Pas besoin de droits
+administrateur : le logiciel s'installe pour l'utilisateur (dans `AppData\Local\Programs`), avec un
+raccourci dans le menu Démarrer (et sur le bureau si la case est cochée). Il se désinstalle depuis
+Paramètres > Applications.
+
+Pour passer à une nouvelle version, lancez simplement le nouvel installeur : il remplace l'ancienne
+version (le logiciel est fermé s'il est ouvert). Les préférences sont gardées.
+
+L'installeur n'est pas signé : au premier lancement, Windows SmartScreen peut afficher « Windows a
+protégé votre ordinateur ». Cliquez sur « Informations complémentaires » puis « Exécuter quand même ».
 
 ### Pour le développement
 
@@ -24,14 +32,28 @@ python -m venv .venv
 pip install -r requirements-dev.txt     # requirements.txt suffit si on ne construit pas l'exe
 ```
 
-### Construire l'exécutable Windows
+### Construire l'installeur Windows
+
+Prérequis en plus : Inno Setup 6 (`winget install JRSoftware.InnoSetup`).
 
 ```powershell
-.\build.ps1             # lance les tests, puis produit dist\TraitementRelevesNR\ et dist\TraitementRelevesNR-<version>.zip
-.\build.ps1 -OneFile    # variante : un seul fichier dist\TraitementRelevesNR.exe (démarrage plus lent)
+.\build.ps1    # tests, puis dist\TraitementRelevesNR\ (PyInstaller) et dist\TraitementRelevesNR-Setup-<version>.exe (Inno Setup)
 ```
 
-Le dossier fait environ 100 Mo (Qt compris). La version vient de `analyzeur_nr/__init__.py`.
+L'installeur (environ 27 Mo) est le seul fichier à partager. Script de l'installeur :
+`installer/TraitementRelevesNR.iss`. Son `AppId` ne doit jamais changer, sinon une nouvelle version
+s'installe à côté de l'ancienne au lieu de la remplacer.
+
+### Versions
+
+Le numéro de version (`MAJEUR.MINEUR.CORRECTIF`) est défini une seule fois, dans
+`analyzeur_nr/__init__.py`. Il est repris par le titre de la fenêtre, la page d'accueil, les
+propriétés de l'exécutable et le nom de l'installeur. Pour sortir une version :
+
+1. changer `__version__` dans `analyzeur_nr/__init__.py` ;
+2. ajouter sa section en tête de `CHANGELOG.md` (un test vérifie que les deux concordent) ;
+3. commiter, puis marquer le commit : `git tag v0.3.0`, puis `git push origin main --tags` ;
+4. lancer `.\build.ps1` et partager `dist\TraitementRelevesNR-Setup-<version>.exe`.
 
 ## Lancement
 
@@ -87,7 +109,7 @@ texte sont convertis en données V2 (`v1/conversion.py`) :
 - La lecture et la conversion se font dans un autre thread, avec une page d'attente : une relève
   d'un an (environ 30 000 lignes) se charge en 1 s environ, puis chaque vue s'affiche en moins de 0,1 s.
 
-## Ce que fait la version 0.2
+## Ce que fait la version 0.3
 
 Sans relève ouverte, une page d'accueil occupe toute la fenêtre : zone d'import au centre (glisser le dossier ou bouton « Importer un dossier », Ctrl+O). La barre latérale, les filtres et la barre d'outils n'apparaissent qu'une fois une relève ouverte ; la barre latérale rappelle alors le NR, les dates et le nombre de jours de la relève, avec les boutons « Ouvrir une autre relève » et « Fermer la relève » (Ctrl+W, retour à l'accueil).
 
@@ -269,5 +291,5 @@ Le détail des marqueurs (A2/A3, D3, E3, F3…) est documenté en tête de `anal
 2. Relèves **CPF** (`CPF_NR<n>.txt`).
 3. Export Excel.
 
-Fait : exécutable Windows (PyInstaller, `build.ps1`) ; vues Technique et Commerciale V2 (0.2) ;
+Fait : installeur Windows et gestion de version (0.3) ; vues Technique et Commerciale V2 (0.2) ;
 relèves V1.

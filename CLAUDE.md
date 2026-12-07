@@ -17,7 +17,7 @@ Logiciel PC (Python 3.11 + PySide6-Essentials) d'analyse des relèves de l'appli
 ```powershell
 .\.venv\Scripts\python.exe main.py [dossier_releve]           # lancer
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v   # tests
-.\build.ps1                                                   # exécutable Windows (dist\)
+.\build.ps1                                                   # installeur Windows (dist\)
 ```
 
 ## Architecture
@@ -50,8 +50,14 @@ fixes, épisodes et frise jour par jour ; même affichage pour les évènements 
 (`v2/technique.py`, `v2/commerciale.py`, `ui/tech_view.py`, `ui/comm_view.py`). Vue Énergie horaire,
 propre à l'analyseur, voulue par l'utilisateur hors des vues Technique et Commerciale : plusieurs
 clients, conso. par heure par défaut, 7 jours au plus ; et vue Tension horaire, juste en dessous, même style et
-même intervalle, sans cumul (`v2/horaire.py`, `ui/hourly_view.py`). Exécutable Windows :
-`build.ps1` (PyInstaller, mode dossier + zip ; `requirements-dev.txt`).
+même intervalle, sans cumul (`v2/horaire.py`, `ui/hourly_view.py`).
+
+Distribution (v0.3) : `build.ps1` = tests, PyInstaller (mode dossier, fichier de version
+`installer/version_info.py`) puis Inno Setup 6 (`installer/TraitementRelevesNR.iss`, installé par
+winget pour l'utilisateur) -> `dist\TraitementRelevesNR-Setup-<version>.exe`, à partager avec l'équipe.
+Installation sans droits admin ; `AppId` fixe (ne jamais le changer). Version : uniquement
+`analyzeur_nr.__version__`, plus une section en tête de `CHANGELOG.md` (vérifié par `tests/test_version.py`),
+puis tag git `v<version>`.
 
 Couleurs des évènements : une par type, définies une seule fois (`evenements.EVENT_COLORS`,
 `state_color`), à réutiliser. Vue Commerciale : carte « Habitudes de recharge » pour chaque client

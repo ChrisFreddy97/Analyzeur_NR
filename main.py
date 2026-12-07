@@ -9,6 +9,7 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QApplication
 
+from analyzeur_nr import APP_NAME, __version__
 from analyzeur_nr.ui.icon import app_icon
 from analyzeur_nr.ui.main_window import MainWindow
 from analyzeur_nr.ui.theme import apply_theme
@@ -25,7 +26,8 @@ def _windows_app_id() -> None:
 def main() -> int:
     _windows_app_id()
     app = QApplication(sys.argv)
-    app.setApplicationName("Traitement des relèves NR")
+    app.setApplicationName(APP_NAME)
+    app.setApplicationVersion(__version__)
     app.setOrganizationName("Nanoe")
     app.setWindowIcon(app_icon())
     apply_theme(app)
