@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from .constants import CLIENTS
+from .constants import CLIENTS, is_unknown_forfait
 from .decoder import FileKind, Row, classify_file, parse_file
 
 FOLDER_PATTERN = re.compile(r"^NR(\w*?)_(\d{6})_(\d{6})$")
@@ -46,7 +46,7 @@ class ReleveV2:
     def client_label(self, client: str) -> str:
         """« Client 01 - ECO » (ou « Client 01 » si forfait inconnu), comme les onglets de l'application."""
         forfait = self.forfaits.get(client)
-        return f"Client {client} - {forfait}" if forfait and forfait != "Inconnu" else f"Client {client}"
+        return f"Client {client}" if is_unknown_forfait(forfait) else f"Client {client} - {forfait}"
 
 
 def _data_key(kind: FileKind, client: str | None) -> str:

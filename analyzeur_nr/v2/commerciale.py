@@ -12,7 +12,7 @@ import math
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from .constants import DEFAULT_BASE_WH, FORFAIT_BASE_WH
+from .constants import DEFAULT_BASE_WH, FORFAIT_BASE_WH, FORFAIT_UNKNOWN, is_unknown_forfait
 from .decoder import ClientEventRow, MeasureRow, RechargeRow, Row
 from .evenements import (  # noqa: F401  (réexportés pour la vue)
     EVENT_COLORS, EventSummary, build_event_summary, event_calendar, format_duration,
@@ -117,7 +117,7 @@ class Consumption:
 @dataclass
 class CommSummary:
     client: str
-    forfait: str              # « -- » si inconnu
+    forfait: str              # « INCONNU » si inconnu
     base_wh: float
     no_data: bool = False
     forfait_source: str = ""  # relève V1 : « Dernière recharge du JJ/MM/AAAA » ou « Fichier forfait du NR »
@@ -192,10 +192,16 @@ def _valid(rows: list[Row]) -> list[Row]:
     return [r for r in rows if r.ts is not None]
 
 
+def _recharge_forfait(infos: str) -> str:
+    """Forfait d'une recharge (dernier champ des infos), « INCONNU » s'il n'est pas connu."""
+    name = infos.split("|")[-1].strip() if "|" in infos else ""
+    return FORFAIT_UNKNOWN if is_unknown_forfait(name) else name
+
+
 def build_comm_summary(releve: ReleveV2, client: str, days: int | None) -> CommSummary:
     forfait = releve.forfaits.get(client, "Inconnu")
     base = FORFAIT_BASE_WH.get(forfait, DEFAULT_BASE_WH)
-    summary = CommSummary(client=client, forfait="--" if forfait == "Inconnu" else forfait, base_wh=base,
+    summary = CommSummary(client=client, forfait=FORFAIT_UNKNOWN if is_unknown_forfait(forfait) else forfait, base_wh=base,
                           forfait_source=releve.forfait_sources.get(client, ""))
 
     # Crédit : bornes du dossier, puis N derniers jours (fin − N × 24 h), dans l'ordre chronologique
@@ -283,7 +289,7 @@ def build_comm_summary(releve: ReleveV2, client: str, days: int | None) -> CommS
             added = 0
         summary.recharges.append(RechargeItem(
             date=r.date, time=r.time, id_recharge=r.id_recharge, days_added=added,
-            forfait=r.infos.split("|")[-1].strip() or "--", color=recharge_color(added),
+            forfait=_recharge_forfait(r.infos), color=recharge_color(added),
         ))
     summary.habit = recharge_habit(summary.recharges, [r.ts for r in recharges])
 

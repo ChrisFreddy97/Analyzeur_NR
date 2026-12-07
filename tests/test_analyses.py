@@ -263,7 +263,7 @@ class AnalysesTest(unittest.TestCase):
     def test_comm_client_without_data(self):
         s = commerciale.build_comm_summary(self.releve, "05", None)
         self.assertTrue(s.no_data)
-        self.assertEqual(s.forfait, "--")
+        self.assertEqual(s.forfait, "INCONNU")
         self.assertEqual(s.base_wh, 250)
 
 

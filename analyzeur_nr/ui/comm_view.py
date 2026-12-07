@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..v2.commerciale import HABITS, NO_DATA_MESSAGE, CommSummary, credit_axis_max, credit_color
+from ..v2.constants import FORFAIT_UNKNOWN
 from ..v2.details import BLUE, GREEN, ORANGE, RED
 from . import theme
 from .charts import BarChart, DistributionBar, EventStrip, RefLine
@@ -145,9 +146,8 @@ class CommView(QWidget):
         hint = f"Énergie de base : {s.base_wh:.0f} Wh / jour"
         if s.forfait_source:
             hint += f"<br>{s.forfait_source}"
-        elif s.forfait == "--":
-            hint += " (forfait inconnu)"
-        self.t_forfait.set(s.forfait, hint)
+        unknown = s.forfait == FORFAIT_UNKNOWN
+        self.t_forfait.set(s.forfait, hint, RED if unknown else None)   # inconnu : gras et rouge
         self.t_period.set(s.period_label)
         self.t_days.set(str(len(s.analyzed_days)))
 
@@ -221,6 +221,9 @@ class CommView(QWidget):
                 item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 if j == 3:
                     item.setForeground(QColor(r.color))
+                    item.setFont(bold)
+                elif j == 4 and text == FORFAIT_UNKNOWN:
+                    item.setForeground(QColor(RED))
                     item.setFont(bold)
                 self.tbl_r.setItem(i, j, item)
         self.tbl_r.setFixedHeight(min(40 + 30 * len(s.recharges), 340))

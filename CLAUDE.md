@@ -73,7 +73,8 @@ contre les chargements abandonnés). Filtres V1 : 7 j à 1 an (`details.PERIOD_F
 « Tout »). Tension V1 : ligne TENS = instantanée, min, max (confirmé par l'utilisateur) ; par jour : min des
 min, max des max, moyenne des instantanées (`TensionRow`). Dates V1 avant 2017 = horloge déréglée, lignes ignorées (`conversion.MIN_YEAR`, demandé par
 l'utilisateur). Énergie V1 arrondie au Wh à la conversion (sinon 427.84000000000003 Wh affiché). Forfait V1 : règle de l'application (recharge réussie la plus récente, sinon la plus récente,
-sinon fichier forfait_NR), `conversion.client_forfaits`. Pas encore testé sur une vraie relève V1.
+sinon fichier forfait_NR), `conversion.client_forfaits`. Forfait inconnu : « INCONNU » en gras et rouge
+(`constants.FORFAIT_UNKNOWN`, `is_unknown_forfait`). Les dates V1 de 2022 sont correctes (confirmé). Pas encore testé sur une vraie relève V1.
 
 À faire, dans l'ordre : rapports RS/RDH (TXT et JSON), relèves CPF, export Excel.
 

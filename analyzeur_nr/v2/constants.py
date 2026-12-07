@@ -4,7 +4,11 @@ from __future__ import annotations
 
 CLIENTS = ["01", "02", "03", "04", "05", "06"]
 
-# Code forfait -> nom (utilisé pour décoder les recharges F3 ; « F.#<code> » si inconnu)
+# Forfait inconnu (code absent de la table, ou pas de forfait) : affiché « INCONNU », en gras et rouge
+# (demande de l'utilisateur ; l'application affiche « F.#<code> » ou « -- »)
+FORFAIT_UNKNOWN = "INCONNU"
+
+# Code forfait -> nom (utilisé pour décoder les recharges F3)
 FORFAIT_NAMES: dict[int, str] = {
     1: "ECO",
     2: "ECLAIRAGE",
@@ -46,7 +50,12 @@ DEFAULT_BASE_WH = 250.0
 
 
 def forfait_name(code: int | None, raw: str = "") -> str:
-    """Nom d'un forfait à partir de son code (« F.#<code> » si inconnu)."""
+    """Nom d'un forfait à partir de son code (« INCONNU » si le code n'est pas dans la table)."""
     if code is None:
         return raw
-    return FORFAIT_NAMES.get(code, f"F.#{code}")
+    return FORFAIT_NAMES.get(code, FORFAIT_UNKNOWN)
+
+
+def is_unknown_forfait(name: str | None) -> bool:
+    """Vrai si le forfait n'est pas connu (vide, « -- », « Inconnu » du fichier forfait, « INCONNU »)."""
+    return not name or name.strip() in ("--", "Inconnu", FORFAIT_UNKNOWN)

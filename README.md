@@ -222,6 +222,9 @@ Le détail des marqueurs (A2/A3, D3, E3, F3…) est documenté en tête de `anal
   leurs jours. Sans crédit ni énergie, les parts sont calculées sur la période de la relève.
   Les info-bulles donnent la valeur relevée avec l'alerte : courant (A) pour Surcharge et Puissance
   dépassée, énergie (Wh) pour Énergie épuisée (moyenne, minimum et maximum s'il y en a plusieurs).
+- **Forfait inconnu** (code absent de la table, ou aucun forfait pour le client) : affiché
+  « **INCONNU** » en gras et rouge (tuile Forfait, historique des recharges, colonnes Détails et Infos
+  des recharges). L'application affiche « F.#<code> » ou « -- ». L'énergie de base reste 250 Wh.
 - Vue Technique, **évènements NR** : même affichage (délestage partiel et total, épisodes, frise, tension
   batterie dans les info-bulles) à la place des deux panneaux de l'application. Les statistiques de
   l'application (jour / nuit, fréquence, record) restent affichées sous le tableau.

@@ -9,6 +9,7 @@ from pathlib import Path
 from analyzeur_nr.v1.conversion import load_v1_as_v2
 from analyzeur_nr.v1.releve import NotAV1Releve, is_v1_name, load_releve_v1
 from analyzeur_nr.v2 import details, horaire
+from analyzeur_nr.v2.constants import forfait_name, is_unknown_forfait
 from analyzeur_nr.v2.commerciale import build_comm_summary
 from analyzeur_nr.v2.decoder import ClientEventRow, NrEventRow, RechargeRow
 from analyzeur_nr.v2.details import View
@@ -143,6 +144,18 @@ class V1Test(unittest.TestCase):
         c = build_comm_summary(r, "04", None)
         self.assertEqual((c.forfait, c.base_wh, c.forfait_source), ("CONGEL", 1250, "Fichier forfait du NR"))
         self.assertTrue(r.has_file("R") and r.has_file("EC") and not r.has_file("E03_absent"))
+
+    def test_unknown_forfait(self):
+        # Code absent de la table ou pas de forfait : « INCONNU », en rouge dans les recharges
+        self.assertEqual(forfait_name(99), "INCONNU")
+        self.assertTrue(all(is_unknown_forfait(x) for x in ("", "--", "Inconnu", "INCONNU")))
+        self.assertEqual(build_comm_summary(self.r, "05", None).forfait, "INCONNU")
+        f = self.folder / "RECHARGE" / "RECHARGE2.txt"
+        f.write_text("R;2025-05-09 09:00:00;3333;Achat;Réussi;6;59;7;99\n", encoding="utf-8")
+        r = load_v1_as_v2(self.folder)
+        self.assertEqual(build_comm_summary(r, "06", None).recharges[0].forfait, "INCONNU")
+        tbl = details.build_table(r, View.RECHARGE, "06", None, details.ALL, details.ALL)
+        self.assertEqual((tbl.rows[0][5], tbl.colors[(0, 5)]), ("Code:3333 | INCONNU", details.RED))
 
     def test_v2_analyses_on_v1(self):
         t = build_tech_summary(self.r, 7)

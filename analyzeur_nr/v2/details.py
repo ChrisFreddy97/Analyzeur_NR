@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import Enum
 
-from .constants import CLIENTS
+from .constants import CLIENTS, FORFAIT_UNKNOWN
 from .decoder import ClientEventRow, MeasureRow, NrEventRow, RechargeRow, Row, TensionRow
 from .evenements import state_color
 from .releve import ReleveV2
@@ -259,4 +259,8 @@ def _recharges(releve: ReleveV2, days: int | None, client_filter: str) -> Table:
         i = len(table.rows)
         table.rows.append([r.date, r.time, r.type_code, r.id_recharge, r.details, r.infos])
         table.colors[(i, 2)] = BLUE
+        # Forfait inconnu : en gras et rouge
+        for col, text in ((4, r.details), (5, r.infos)):
+            if FORFAIT_UNKNOWN in text:
+                table.colors[(i, col)] = RED
     return table

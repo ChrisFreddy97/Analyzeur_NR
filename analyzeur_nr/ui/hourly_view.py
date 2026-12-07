@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..v2 import horaire
-from ..v2.constants import CLIENTS
+from ..v2.constants import CLIENTS, is_unknown_forfait
 from ..v2.details import SUM
 from ..v2.horaire import HourlyData, HourlyVoltage, Mode
 from ..v2.releve import ReleveV2
@@ -261,7 +261,7 @@ class HourlyView(_IntervalView):
                 chip.setEnabled(len(available) > 1)
             else:
                 forfait = releve.forfaits.get(chip.key)
-                chip.setText(f"{chip.key} · {forfait}" if forfait and forfait != "Inconnu" else chip.key)
+                chip.setText(chip.key if is_unknown_forfait(forfait) else f"{chip.key} · {forfait}")
                 chip.setEnabled(chip.key in available)
                 chip.setToolTip("" if chip.key in available else "Pas de fichier d'énergie pour ce client")
             chip.setChecked(chip.key == first)
