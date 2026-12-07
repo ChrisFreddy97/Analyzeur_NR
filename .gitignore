@@ -18,4 +18,5 @@ dist/
 # Relèves réelles : données clients, ne pas les versionner
 releves/
 NR*_*_*/
+NR[0-9]*/
 *.csv

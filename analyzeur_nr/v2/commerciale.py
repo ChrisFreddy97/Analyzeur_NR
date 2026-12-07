@@ -14,6 +14,9 @@ from datetime import datetime, timedelta
 
 from .constants import DEFAULT_BASE_WH, FORFAIT_BASE_WH
 from .decoder import ClientEventRow, MeasureRow, RechargeRow, Row
+from .evenements import (  # noqa: F401  (réexportés pour la vue)
+    EVENT_COLORS, EventSummary, build_event_summary, event_calendar, format_duration,
+)
 from .details import BLUE, GREEN, ORANGE, RED
 from .releve import ReleveV2
 
@@ -41,18 +44,10 @@ class CreditPoint:
     value: int                # crédit restant (jours), dernière valeur du jour
 
 
-@dataclass
-class EventSummary:
-    name: str                 # ex. « Crédit Nul »
-    days: int                 # jours avec cet évènement
-    total_days: int
-    color: str
-
-    @property
-    def percent(self) -> float:
-        return self.days / self.total_days * 100
-
-
+# Types d'alerte client, toujours affichés et dans cet ordre (même ceux à zéro)
+EVENT_TYPES = ("Crédit Nul", "Énergie Épuisée", "Surcharge", "Puissance Dépassée")
+# Unité de la valeur relevée avec chaque type d'alerte (rien pour Crédit nul)
+EVENT_UNITS = {"Énergie Épuisée": "Wh", "Surcharge": "A", "Puissance Dépassée": "A"}
 @dataclass
 class RechargeItem:
     date: str
@@ -61,6 +56,50 @@ class RechargeItem:
     days_added: int
     forfait: str
     color: str
+
+
+# Habitudes de recharge : durée achetée (mêmes tranches et couleurs que l'historique des recharges)
+HABITS = (("Jours", "1 à 6 j", ORANGE), ("Semaine", "7 à 28 j", BLUE), ("Mois", "plus de 28 j", GREEN))
+
+
+@dataclass
+class RechargeHabit:
+    total: int                # recharges de la période
+    counts: tuple[int, int, int]   # 1-6 j, 7-28 j, > 28 j (dans l'ordre de HABITS)
+    bought_days: int          # jours de crédit achetés au total
+    avg_interval: float | None    # jours entre deux recharges (moyenne), None s'il n'y en a qu'une
+
+    def percent(self, i: int) -> float:
+        return self.counts[i] / self.total * 100 if self.total else 0.0
+
+    @property
+    def main(self) -> int | None:
+        """Indice de l'habitude dominante (la plus longue en cas d'égalité), None sans recharge classée."""
+        if not any(self.counts):
+            return None
+        best = max(self.counts)
+        return max(i for i, n in enumerate(self.counts) if n == best)
+
+    @property
+    def avg_bought(self) -> float:
+        return self.bought_days / self.total if self.total else 0.0
+
+
+def recharge_habit(items: list[RechargeItem], stamps: list[datetime]) -> RechargeHabit | None:
+    if not items:
+        return None
+    counts = [0, 0, 0]
+    for r in items:
+        if 1 <= r.days_added <= 6:
+            counts[0] += 1
+        elif 7 <= r.days_added <= 28:
+            counts[1] += 1
+        elif r.days_added > 28:
+            counts[2] += 1
+    stamps = sorted(stamps)
+    gaps = [(b - a).total_seconds() / 86400 for a, b in zip(stamps, stamps[1:])]
+    return RechargeHabit(len(items), tuple(counts), sum(r.days_added for r in items),
+                         sum(gaps) / len(gaps) if gaps else None)
 
 
 @dataclass
@@ -81,14 +120,17 @@ class CommSummary:
     forfait: str              # « -- » si inconnu
     base_wh: float
     no_data: bool = False
+    forfait_source: str = ""  # relève V1 : « Dernière recharge du JJ/MM/AAAA » ou « Fichier forfait du NR »
     analyzed_days: list[str] = field(default_factory=list)   # jours analysés, du plus ancien au plus récent
     energy_message: str | None = None                        # si pas d'analyse de consommation
     consumption: Consumption | None = None
     energy_days: list[DayEnergy] = field(default_factory=list)
     credit_message: str | None = None                        # si pas de courbe de crédit
     credit: list[CreditPoint] = field(default_factory=list)  # du plus ancien au plus récent
-    events: list[EventSummary] = field(default_factory=list)
+    events: list[EventSummary] = field(default_factory=list)   # les 4 types, dans l'ordre EVENT_TYPES
+    event_days: list[str] = field(default_factory=list)       # jours de la frise, consécutifs
     recharges: list[RechargeItem] = field(default_factory=list)  # du plus récent au plus ancien
+    habit: RechargeHabit | None = None                       # None : aucune recharge sur la période
 
     @property
     def period_label(self) -> str:
@@ -116,15 +158,7 @@ def energy_color(energy: int, base: float) -> str:
 
 
 def event_color(name: str) -> str:
-    if "Crédit Nul" in name:
-        return ORANGE
-    if "Puissance" in name:
-        return BLUE
-    if "Énergie Épuisée" in name:
-        return LIGHT_BLUE
-    if "Surcharge" in name:
-        return RED
-    return DARK_GREEN
+    return EVENT_COLORS.get(name, DARK_GREEN)
 
 
 def credit_color(days: float) -> str:
@@ -161,7 +195,8 @@ def _valid(rows: list[Row]) -> list[Row]:
 def build_comm_summary(releve: ReleveV2, client: str, days: int | None) -> CommSummary:
     forfait = releve.forfaits.get(client, "Inconnu")
     base = FORFAIT_BASE_WH.get(forfait, DEFAULT_BASE_WH)
-    summary = CommSummary(client=client, forfait="--" if forfait == "Inconnu" else forfait, base_wh=base)
+    summary = CommSummary(client=client, forfait="--" if forfait == "Inconnu" else forfait, base_wh=base,
+                          forfait_source=releve.forfait_sources.get(client, ""))
 
     # Crédit : bornes du dossier, puis N derniers jours (fin − N × 24 h), dans l'ordre chronologique
     credit_rows = [r for r in _valid(releve.rows(f"C{client}")) if releve.start <= r.ts <= releve.end]
@@ -214,13 +249,30 @@ def build_comm_summary(releve: ReleveV2, client: str, days: int | None) -> CommS
             "Aucune donnée disponible" if releve.has_file(f"C{client}") else "Fichier crédit client non disponible"
         )
 
-    # Évènements : un résumé par type d'alerte
-    groups: dict[str, set[str]] = {}
+    # Évènements : un résumé par type d'alerte, les 4 types toujours présents
+    groups: dict[str, list[tuple[datetime, float | None]]] = {n: [] for n in EVENT_TYPES}
     for ev in events:
         for name in ev.etat.split(", "):
             if name not in ("ACTIF", "INACTIF"):
-                groups.setdefault(name, set()).add(ev.date)
-    summary.events = [EventSummary(n, len(d), total_days, event_color(n)) for n, d in groups.items()]
+                # Valeur relevée : énergie (Wh) pour Énergie épuisée, courant (A) pour les autres ;
+                # rien pour Crédit nul, ni si l'unité ne correspond pas (alertes combinées)
+                unit = EVENT_UNITS.get(name, "")
+                groups.setdefault(name, []).append((ev.ts, ev.value if unit and ev.unit == unit else None))
+    # Frise : jours analysés et jours d'évènements, sans trou. Sans crédit ni énergie, la base des
+    # parts est la période de la relève (ou du filtre)
+    dates = [datetime.strptime(d, "%d/%m/%Y") for d in summary.analyzed_days]
+    ev_total = total_days
+    if not dates:
+        first = releve.start
+        if days is not None:
+            first = max(first, _day_start(releve.end) - timedelta(days=days - 1))
+        dates = [first, _day_start(releve.end)]
+        ev_total = (dates[1] - dates[0]).days + 1
+    dates += [_day_start(ev.ts) for ev in events]
+    summary.events = [build_event_summary(n, t, ev_total, event_color(n), EVENT_UNITS.get(n, ""))
+                      for n, t in groups.items()]
+    if events:
+        summary.event_days = event_calendar(min(dates).strftime("%d/%m/%Y"), max(dates).strftime("%d/%m/%Y"))
 
     # Recharges du client
     for r in sorted(recharges, key=lambda r: r.ts, reverse=True):
@@ -233,6 +285,7 @@ def build_comm_summary(releve: ReleveV2, client: str, days: int | None) -> CommS
             date=r.date, time=r.time, id_recharge=r.id_recharge, days_added=added,
             forfait=r.infos.split("|")[-1].strip() or "--", color=recharge_color(added),
         ))
+    summary.habit = recharge_habit(summary.recharges, [r.ts for r in recharges])
 
     # Consommation
     if not energy_rows:

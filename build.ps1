@@ -1,7 +1,7 @@
-﻿# Construit l'exécutable Windows de l'Analyseur NR avec PyInstaller.
+﻿# Construit l'exécutable Windows de « Traitement des relèves NR » avec PyInstaller.
 #
-#   .\build.ps1            # dossier dist\AnalyseurNR\ (démarrage rapide)
-#   .\build.ps1 -OneFile   # un seul fichier dist\AnalyseurNR.exe (démarrage plus lent)
+#   .\build.ps1            # dossier dist\TraitementRelevesNR\ (démarrage rapide)
+#   .\build.ps1 -OneFile   # un seul fichier dist\TraitementRelevesNR.exe (démarrage plus lent)
 #
 # Prérequis : l'environnement .venv avec requirements-dev.txt installé.
 
@@ -22,8 +22,14 @@ if ($LASTEXITCODE -ne 0) { throw "Les tests échouent : construction annulée." 
 
 $mode = if ($OneFile) { "--onefile" } else { "--onedir" }
 
+# Icône de l'exécutable : le logo de l'application, dessiné par le code (analyzeur_nr/ui/icon.py)
+$icone = Join-Path $env:TEMP "TraitementRelevesNR.ico"
+& $python -m analyzeur_nr.ui.icon $icone
+if ($LASTEXITCODE -ne 0) { throw "Impossible de créer l'icône." }
+
 & $python -m PyInstaller main.py `
-    --name AnalyseurNR `
+    --name TraitementRelevesNR `
+    --icon $icone `
     $mode `
     --windowed `
     --noconfirm `
@@ -32,11 +38,11 @@ if ($LASTEXITCODE -ne 0) { throw "Échec de PyInstaller." }
 
 $version = & $python -c "import analyzeur_nr; print(analyzeur_nr.__version__)"
 if ($OneFile) {
-    $sortie = "dist\AnalyseurNR.exe"
+    $sortie = "dist\TraitementRelevesNR.exe"
 } else {
-    # Archive à distribuer : il suffit de la décompresser et de lancer AnalyseurNR.exe
-    $sortie = "dist\AnalyseurNR-$version.zip"
-    Compress-Archive -Path "dist\AnalyseurNR" -DestinationPath $sortie -Force
+    # Archive à distribuer : il suffit de la décompresser et de lancer TraitementRelevesNR.exe
+    $sortie = "dist\TraitementRelevesNR-$version.zip"
+    Compress-Archive -Path "dist\TraitementRelevesNR" -DestinationPath $sortie -Force
 }
 Write-Host ""
 Write-Host "Exécutable prêt : $sortie"

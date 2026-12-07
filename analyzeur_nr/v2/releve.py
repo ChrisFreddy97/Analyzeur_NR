@@ -29,6 +29,9 @@ class ReleveV2:
     # Lignes décodées par clé : « E01 »…« E06 », « C01 »…« C06 », « T », « EvNR », « EC », « R »
     data: dict[str, list[Row]] = field(default_factory=dict)
     files: dict[str, Path] = field(default_factory=dict)
+    version: str = "V2"                   # « V1 » : relève V1 convertie (v1/conversion.py)
+    forfait_sources: dict[str, str] = field(default_factory=dict)   # V1 : d'où vient le forfait
+    ignored_rows: int = 0                 # V1 : lignes à date fausse (horloge déréglée) ignorées
 
     @property
     def total_days(self) -> int:
@@ -96,7 +99,7 @@ def load_releve(folder: str | Path) -> ReleveV2:
 
     for key, f in releve.files.items():
         kind, _ = classify_file(f.name)  # type: ignore[misc]
-        releve.data[key] = parse_file(f, kind, expected_year)
+        releve.data[key] = parse_file(f, kind, expected_year, (start, end))
 
     return releve
 

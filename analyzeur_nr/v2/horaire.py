@@ -6,6 +6,9 @@ cumulée depuis minuit, une valeur par heure. Deux modes :
     (à 00:00, le cumul lui-même) ;
   * cumul depuis minuit : valeurs brutes du fichier.
 Une heure absente, ou dont la conso. serait négative, reste vide (None) : rien n'est inventé.
+
+Vue « Tension horaire » : tension du NR heure par heure (fichier T, en mV, affichée en V), sur un
+intervalle choisi de la même façon. Pas de cumul : une valeur par heure.
 """
 
 from __future__ import annotations
@@ -33,49 +36,67 @@ COLORS = {
     "04": "#9333EA", "05": "#E11D48", "06": "#0D9488",
     SUM: "#1F2933",
 }
+# Tension : courbe, max et min (mêmes couleurs que la vue Technique pour max et min)
+VOLTAGE_COLOR = "#EA580C"
+TENSION_MAX = "#E11D48"
+TENSION_MIN = "#2563EB"
 
 
 # ---------------------------------------------------------------------------
-# Intervalle de dates (7 jours au plus, dans les dates de la relève)
+# Intervalle de dates : choisi parmi les dates présentes dans les fichiers, 7 jours au plus
 # ---------------------------------------------------------------------------
 
-def bounds(releve: ReleveV2) -> tuple[date, date]:
-    return releve.start.date(), releve.end.date()
+def _dates_of(releve: ReleveV2, keys: list[str]) -> list[date]:
+    return sorted({r.ts.date() for k in keys for r in releve.rows(k)
+                   if r.ts is not None and isinstance(r, MeasureRow)})
 
 
-def default_interval(releve: ReleveV2) -> tuple[date, date]:
-    """Les 7 derniers jours de la relève."""
-    lo, hi = bounds(releve)
-    return max(lo, hi - timedelta(days=MAX_DAYS - 1)), hi
+def energy_dates(releve: ReleveV2) -> list[date]:
+    """Dates présentes dans les fichiers d'énergie des clients (E01_ … E06_), triées."""
+    return _dates_of(releve, [f"E{c}" for c in available_clients(releve)])
 
 
-def clamp_interval(releve: ReleveV2, start: date, end: date, changed: str = "start") -> tuple[date, date]:
-    """Remet l'intervalle dans la relève et à 7 jours au plus ; ajuste la date que l'utilisateur
-    n'a pas modifiée (``changed`` : « start » ou « end »)."""
-    lo, hi = bounds(releve)
-    start = min(max(start, lo), hi)
-    end = min(max(end, lo), hi)
-    if changed == "start":
-        if end < start:
-            end = start
-        if (end - start).days >= MAX_DAYS:
-            end = start + timedelta(days=MAX_DAYS - 1)
-    else:
-        if start > end:
-            start = end
-        if (end - start).days >= MAX_DAYS:
-            start = end - timedelta(days=MAX_DAYS - 1)
+def voltage_dates(releve: ReleveV2) -> list[date]:
+    """Dates présentes dans le fichier de tension (T_), triées."""
+    return _dates_of(releve, ["T"]) if releve.has_file("T") else []
+
+
+def _window(start: date) -> date:
+    """Dernier jour possible d'un intervalle qui commence à ``start``."""
+    return start + timedelta(days=MAX_DAYS - 1)
+
+
+def _limit(start: date, end: date) -> tuple[date, date]:
+    end = min(max(end, start), _window(start))
     return start, end
 
 
-def shift_interval(releve: ReleveV2, start: date, end: date, days: int) -> tuple[date, date]:
-    """Décale l'intervalle de ``days`` jours en gardant sa longueur, sans sortir de la relève."""
-    lo, hi = bounds(releve)
+def default_interval(dates: list[date]) -> tuple[date, date]:
+    """Les 7 derniers jours : dernière date et première date existante 6 jours avant au plus."""
+    end = dates[-1]
+    return min(d for d in dates if d >= end - timedelta(days=MAX_DAYS - 1)), end
+
+
+def clamp_interval(dates: list[date], start: date, end: date, changed: str = "start") -> tuple[date, date]:
+    """Garde la date choisie par l'utilisateur (``changed`` : « start » ou « end ») et ramène l'autre
+    parmi les dates existantes, avec 7 jours au plus entre les deux."""
+    if changed == "start":
+        last = max(d for d in dates if start <= d <= _window(start))
+        return start, min(max(end, start), last)
+    first = min(d for d in dates if end - timedelta(days=MAX_DAYS - 1) <= d <= end)
+    return max(min(start, end), first), end
+
+
+def shift_interval(dates: list[date], start: date, end: date, days: int) -> tuple[date, date]:
+    """Décale l'intervalle de ``days`` jours en gardant sa longueur ; les bornes sont ramenées sur des
+    dates existantes, sans sortir de la première ni de la dernière."""
     length = end - start
-    start = start + timedelta(days=days)
-    start = min(max(start, lo), hi - length)
-    start = max(start, lo)
-    return start, min(start + length, hi)
+    target = start + timedelta(days=days)
+    if target + length > dates[-1]:                     # au bout : la fenêtre finit à la dernière date
+        end = dates[-1]
+        return min(d for d in dates if d >= end - length), end
+    start = min((d for d in dates if d >= target), default=dates[-1])
+    return start, max(d for d in dates if start <= d <= start + length)
 
 
 # ---------------------------------------------------------------------------
@@ -108,6 +129,40 @@ class HourlySeries:
 
 
 @dataclass
+class HourlyVoltage:
+    start: date
+    end: date
+    hours: list[datetime] = field(default_factory=list)       # chaque heure de l'intervalle
+    values: list[float | None] = field(default_factory=list)  # tension (V) de chaque heure
+    message: str | None = None                                 # si pas de courbe
+
+    @property
+    def labels(self) -> list[str]:
+        return _labels(self.hours)
+
+    def _extreme(self, better) -> tuple[int, float] | None:
+        best = None
+        for i, v in enumerate(self.values):
+            if v is not None and (best is None or better(v, best[1])):
+                best = (i, v)
+        return best
+
+    @property
+    def max(self) -> tuple[int, float] | None:
+        """(index de l'heure, tension) la plus haute, ou None."""
+        return self._extreme(lambda a, b: a > b)
+
+    @property
+    def min(self) -> tuple[int, float] | None:
+        return self._extreme(lambda a, b: a < b)
+
+    @property
+    def average(self) -> float | None:
+        vals = [v for v in self.values if v is not None]
+        return sum(vals) / len(vals) if vals else None
+
+
+@dataclass
 class HourlyData:
     start: date
     end: date
@@ -118,11 +173,21 @@ class HourlyData:
 
     @property
     def labels(self) -> list[str]:
-        return [f"{h:%d/%m/%Y %H}h" for h in self.hours]
+        return _labels(self.hours)
 
     def average_per_day(self, s: HourlySeries) -> float:
         days = s.days_with_data(self.hours)
         return s.total / days if days else 0.0
+
+
+def _labels(hours: list[datetime]) -> list[str]:
+    return [f"{h:%d/%m/%Y %H}h" for h in hours]
+
+
+def _hours(start: date, end: date) -> list[datetime]:
+    """Chaque heure de l'intervalle, de start 00h à end 23h."""
+    first = datetime.combine(start, datetime.min.time())
+    return [first + timedelta(hours=i) for i in range(((end - start).days + 1) * 24)]
 
 
 def available_clients(releve: ReleveV2) -> list[str]:
@@ -136,6 +201,24 @@ def _cumul_by_hour(releve: ReleveV2, client: str) -> dict[datetime, int]:
         if r.ts is not None and isinstance(r, MeasureRow):
             out[r.ts.replace(minute=0, second=0, microsecond=0)] = r.value
     return out
+
+
+def build_voltage(releve: ReleveV2, start: date, end: date) -> HourlyVoltage:
+    """Tension (V) de chaque heure (dernière valeur si une heure apparaît deux fois)."""
+    start, end = _limit(start, end)
+    hours = _hours(start, end)
+    data = HourlyVoltage(start=start, end=end, hours=hours, values=[None] * len(hours))
+    if not releve.has_file("T"):
+        data.message = "Aucun fichier de tension (T_) dans la relève"
+        return data
+    by_hour: dict[datetime, float] = {}
+    for r in releve.rows("T"):
+        if r.ts is not None and isinstance(r, MeasureRow):
+            by_hour[r.ts.replace(minute=0, second=0, microsecond=0)] = r.value / 1000.0
+    data.values = [by_hour.get(h) for h in hours]
+    if all(v is None for v in data.values):
+        data.message = "Aucune donnée de tension sur cet intervalle."
+    return data
 
 
 def _hourly_from_cumul(cumul: dict[datetime, int], hours: list[datetime]) -> list[float | None]:
@@ -161,10 +244,9 @@ def _sum(lists: list[list[float | None]]) -> list[float | None]:
 
 
 def build_hourly(releve: ReleveV2, start: date, end: date, clients: list[str], mode: Mode) -> HourlyData:
-    start, end = clamp_interval(releve, start, end)
+    start, end = _limit(start, end)
     data = HourlyData(start=start, end=end, mode=mode)
-    first = datetime.combine(start, datetime.min.time())
-    data.hours = [first + timedelta(hours=i) for i in range(((end - start).days + 1) * 24)]
+    data.hours = _hours(start, end)
 
     available = available_clients(releve)
     if not available:

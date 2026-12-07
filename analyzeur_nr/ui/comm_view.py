@@ -9,10 +9,11 @@ from PySide6.QtWidgets import (
     QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
-from ..v2.commerciale import NO_DATA_MESSAGE, CommSummary, credit_axis_max, credit_color
+from ..v2.commerciale import HABITS, NO_DATA_MESSAGE, CommSummary, credit_axis_max, credit_color
 from ..v2.details import BLUE, GREEN, ORANGE, RED
 from . import theme
-from .charts import BarChart, DistributionBar, RefLine
+from .charts import BarChart, DistributionBar, EventStrip, RefLine
+from .events import EventTable
 from .widgets import (
     Card, StatTile, clear_layout, colored, message_label, progress_bar, scroll_page, tile_row,
 )
@@ -69,8 +70,7 @@ class CommView(QWidget):
         self.card_credit = Card("Évolution du crédit (jours restants)")
         self.chart_c = BarChart(unit="jours")
         self.chart_c.value_label = "Crédit"
-        self.chart_c.bar_ratio = 0.8
-        self.chart_c.rounded = False
+        # Barres au même style que la conso. journalière (coins arrondis, même largeur)
         self.chart_c.divisions = 4
         self.chart_c.dashed_grid = True
         self.msg_c = message_label()
@@ -79,13 +79,42 @@ class CommView(QWidget):
         lay.addWidget(self.card_credit)
 
         self.card_ev = Card()
-        self.ev_grid = QGridLayout()
-        self.ev_grid.setHorizontalSpacing(12)
-        self.ev_grid.setVerticalSpacing(10)
-        self.card_ev.body.addLayout(self.ev_grid)
+        self.lbl_ev_days = QLabel()
+        self.lbl_ev_days.setObjectName("subtitle")
+        self.card_ev.header.addWidget(self.lbl_ev_days)
+        self.ev_table = EventTable()
+        self.card_ev.body.addWidget(self.ev_table)
+        self.lbl_strip = QLabel("Jour par jour")
+        self.lbl_strip.setObjectName("subtitle")
+        self.card_ev.body.addSpacing(6)
+        self.card_ev.body.addWidget(self.lbl_strip)
+        self.ev_strip = EventStrip()
+        self.card_ev.body.addWidget(self.ev_strip)
         self.msg_ev = message_label("Aucun évènement enregistré pour ce client.")
         self.card_ev.body.addWidget(self.msg_ev)
         lay.addWidget(self.card_ev)
+
+        # Habitudes de recharge (toujours affichées, pour chaque client)
+        self.card_h = Card("Habitudes de recharge")
+        self.lbl_h_main = QLabel()
+        self.card_h.header.addWidget(self.lbl_h_main)
+        self.habit = QWidget()
+        hl = QVBoxLayout(self.habit)
+        hl.setContentsMargins(0, 0, 0, 0)
+        hl.setSpacing(12)
+        self.h_dist = DistributionBar()
+        hl.addWidget(self.h_dist)
+        h_legend = QHBoxLayout()
+        self.h_lg = [QLabel() for _ in HABITS]
+        for lbl in self.h_lg:
+            h_legend.addWidget(lbl)
+            h_legend.addSpacing(18)
+        h_legend.addStretch()
+        hl.addLayout(h_legend)
+        self.msg_h = message_label("Aucune recharge sur la période.")
+        self.card_h.body.addWidget(self.habit)
+        self.card_h.body.addWidget(self.msg_h)
+        lay.addWidget(self.card_h)
 
         # Recharges
         self.card_r = Card("Historique des achats (recharges)")
@@ -113,7 +142,12 @@ class CommView(QWidget):
             return
         self.pages.setCurrentIndex(0)
 
-        self.t_forfait.set(s.forfait, f"Énergie de base : {s.base_wh:.0f} Wh / jour")
+        hint = f"Énergie de base : {s.base_wh:.0f} Wh / jour"
+        if s.forfait_source:
+            hint += f"<br>{s.forfait_source}"
+        elif s.forfait == "--":
+            hint += " (forfait inconnu)"
+        self.t_forfait.set(s.forfait, hint)
         self.t_period.set(s.period_label)
         self.t_days.set(str(len(s.analyzed_days)))
 
@@ -153,20 +187,28 @@ class CommView(QWidget):
 
         # Évènements
         self.card_ev.set_title(f"Évènements du client n°{s.client}")
-        clear_layout(self.ev_grid)
-        self.msg_ev.setVisible(not s.events)
-        for i, ev in enumerate(s.events):
-            name = QLabel(colored(ev.name.upper(), ev.color))
-            ratio = QLabel(f"{ev.days} / {ev.total_days} j.")
-            ratio.setObjectName("subtitle")
-            pct = QLabel(colored(f"{ev.percent:.1f}%", ev.color))
-            pct.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            bar = progress_bar(ev.color)
-            bar.setValue(int(ev.percent * 10))
-            self.ev_grid.addWidget(name, i * 2, 0)
-            self.ev_grid.addWidget(ratio, i * 2, 1)
-            self.ev_grid.addWidget(pct, i * 2, 2)
-            self.ev_grid.addWidget(bar, i * 2 + 1, 0, 1, 3)
+        has_ev = any(ev.count for ev in s.events)
+        total = s.events[0].total_days if s.events else 0
+        self.lbl_ev_days.setText(f"{total} jour{'s' if total > 1 else ''}" if total else "")
+        self.ev_table.set_events(s.events)
+        self.lbl_strip.setVisible(has_ev)
+        self.ev_strip.setVisible(has_ev)
+        self.ev_strip.set_data(s.event_days, s.events)
+        self.msg_ev.setVisible(not has_ev)
+
+        # Habitudes de recharge
+        h = s.habit
+        self.habit.setVisible(h is not None)
+        self.msg_h.setVisible(h is None)
+        self.lbl_h_main.setText("")
+        if h is not None:
+            self.h_dist.set_parts([(n, color) for n, (_, _, color) in zip(h.counts, HABITS)])
+            for i, (lbl, (name, span, color)) in enumerate(zip(self.h_lg, HABITS)):
+                lbl.setText(f"{colored('■', color)} {name} ({span}) : <b>{h.counts[i]}</b> "
+                            f"({h.percent(i):.0f} %)")
+            if h.main is not None:
+                name, span, color = HABITS[h.main]
+                self.lbl_h_main.setText("Habitude : " + colored(f"{name} ({span})", color))
 
         # Recharges (masquées s'il n'y en a pas, comme l'application)
         self.card_r.setVisible(bool(s.recharges))

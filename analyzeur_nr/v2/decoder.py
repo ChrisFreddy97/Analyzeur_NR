@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import Enum
 from pathlib import Path
 
@@ -88,10 +88,18 @@ class MeasureRow(Row):
 
 
 @dataclass(frozen=True)
+class TensionRow(MeasureRow):
+    """Mesure de tension V1 : valeur instantanée (``value``), plus le min et le max relevés (mV)."""
+    low: int | None = None
+    high: int | None = None
+
+
+@dataclass(frozen=True)
 class NrEventRow(Row):
     etat: str                 # NORMAL / Délestage Total / Délestage Partiel
     t_batt: str               # ex. « 13.2V »
     state_hex: str
+    voltage: float | None = None    # tension batterie (V)
 
 
 @dataclass(frozen=True)
@@ -100,6 +108,8 @@ class ClientEventRow(Row):
     etat: str                 # ex. « Surcharge, Puissance Dépassée »
     courant: str              # « 2.3A » ou « 150 Wh »
     state_hex: str
+    value: float | None = None      # valeur relevée : Wh (énergie épuisée) ou A
+    unit: str = ""                  # « Wh » ou « A »
 
 
 @dataclass(frozen=True)
@@ -184,6 +194,13 @@ def decode_etat_client(state_hex: str) -> str:
     return ", ".join(parts)
 
 
+def ec_value(pf: str, pb: str, state_hex: str) -> tuple[float, str]:
+    """(valeur, unité) : énergie en Wh si énergie épuisée, sinon courant (mA) en A."""
+    state = _hex(state_hex) or 0
+    val = _hex(pf + pb) or 0
+    return (float(val), "Wh") if state & 0x04 else (val / 1000.0, "A")
+
+
 def format_ec_value(pf: str, pb: str, state_hex: str) -> str:
     """Énergie épuisée -> Wh ; sinon courant en mA affiché en A."""
     state = _hex(state_hex) or 0
@@ -245,12 +262,31 @@ def _data_tokens(text: str) -> list[str]:
     return []
 
 
-def parse_text(text: str, kind: FileKind, expected_year: str | None) -> list[Row]:
+# Évènements clients : chaque marqueur E3 ouvre une page de 7 enregistrements de 9 octets
+# (JJ MM AA HH MM CLIENT ÉTAT VV VV). L'application ne lit que le premier : écart volontaire.
+EC_PAGE_RECORDS = 7
+# Tolérance autour de la période de la relève pour accepter la date d'un évènement client
+EC_DATE_MARGIN = timedelta(days=2)
+
+
+def _is_ec_record(buf: list[str]) -> bool:
+    """Enregistrement d'évènement client plausible : date et heure en BCD valides."""
+    if len(buf) != 9 or not all(t.isdigit() for t in buf[:5]):
+        return False
+    jj, mm, hh, mi = int(buf[0]), int(buf[1]), int(buf[3]), int(buf[4])
+    return 1 <= jj <= 31 and 1 <= mm <= 12 and hh <= 23 and mi <= 59
+
+
+def parse_text(text: str, kind: FileKind, expected_year: str | None,
+               period: tuple[datetime, datetime] | None = None) -> list[Row]:
     """Décode le contenu d'un fichier brut.
 
     :param kind: type du fichier (seuls les blocs de ce type sont retenus)
     :param expected_year: année sur 2 chiffres du début de la relève (ex. « 26 »),
         utilisée pour valider les blocs sans marqueur
+    :param period: début et fin de la relève. Si donnée, un évènement client est gardé si sa date
+        tombe dans la période (± 2 jours) ; sinon, règle de l'application : écart de plus de 2 jours
+        avec l'évènement précédent = date incohérente
     """
     tokens = _data_tokens(text)
     rows: list[Row] = []
@@ -307,27 +343,42 @@ def parse_text(text: str, kind: FileKind, expected_year: str | None) -> list[Row
                     date = f"{_pad2(jj)}/{_pad2(mm)}/20{buf[2]}"
                     time = f"{_pad2((_hex(buf[3]) or 0) % 24)}:{_pad2((_hex(buf[4]) or 0) % 60)}"
                     rows.append(NrEventRow(date, time, _timestamp(date, time),
-                                           decode_etat_nr(buf[5]), decode_t_batt(buf[6], buf[7]), buf[5]))
+                                           decode_etat_nr(buf[5]), decode_t_batt(buf[6], buf[7]), buf[5],
+                                           (_hex(buf[6] + buf[7]) or 0) / 100.0))
 
         # --- Évènement client : JJ MM AA HH MM CLIENT ÉTAT VV VV (BCD) -------
         elif part == "E3":
-            buf = take(9)
-            if kind is FileKind.EC and len(buf) == 9:
+            page = [take(9)]
+            if kind is FileKind.EC:
+                # Suite de la page : enregistrements sans marqueur, jusqu'à 7 au total
+                while len(page) < EC_PAGE_RECORDS and _is_ec_record(tokens[i:i + 9]):
+                    page.append(take(9))
+            for buf in page:
+                if kind is not FileKind.EC or len(buf) != 9:
+                    continue
                 jj, mm = _dec(buf[0]) or 0, _dec(buf[1]) or 0
-                if 1 <= jj <= 31:
-                    date = f"{_pad2(jj)}/{_pad2(mm)}/20{buf[2]}"
-                    # Date incohérente (> 2 jours d'écart avec le repère précédent) : ignorée
+                if not 1 <= jj <= 31:
+                    continue
+                date = f"{_pad2(jj)}/{_pad2(mm)}/20{buf[2]}"
+                day = _day(date)
+                if period is not None:
+                    # Date hors de la période de la relève : incohérente, ignorée
+                    suspicious = day is None or not (
+                        period[0] - EC_DATE_MARGIN <= day <= period[1] + EC_DATE_MARGIN)
+                else:
+                    # Règle de l'application : > 2 jours d'écart avec le repère précédent
                     suspicious = False
                     if last_marker_date is not None:
-                        d1, d2 = _day(date), _day(last_marker_date)
-                        if d1 is not None and d2 is not None and abs((d1 - d2).days) > 2:
+                        d2 = _day(last_marker_date)
+                        if day is not None and d2 is not None and abs((day - d2).days) > 2:
                             suspicious = True
-                    if not suspicious:
-                        time = f"{_pad2((_dec(buf[3]) or 0) % 24)}:{_pad2((_dec(buf[4]) or 0) % 60)}"
-                        rows.append(ClientEventRow(date, time, _timestamp(date, time), buf[5],
-                                                   decode_etat_client(buf[6]),
-                                                   format_ec_value(buf[7], buf[8], buf[6]), buf[6]))
-                        last_marker_date = date
+                if not suspicious:
+                    time = f"{_pad2((_dec(buf[3]) or 0) % 24)}:{_pad2((_dec(buf[4]) or 0) % 60)}"
+                    rows.append(ClientEventRow(date, time, _timestamp(date, time), buf[5],
+                                               decode_etat_client(buf[6]),
+                                               format_ec_value(buf[7], buf[8], buf[6]), buf[6],
+                                               *ec_value(buf[7], buf[8], buf[6])))
+                    last_marker_date = date
 
         # --- Valeur horaire (A3/B3/C3 ou bloc sans marqueur) ----------------
         elif part in _VALUE_MARKERS or 1 <= (_dec(part) or 0) <= 31:
@@ -357,6 +408,7 @@ def parse_text(text: str, kind: FileKind, expected_year: str | None) -> list[Row
     return rows
 
 
-def parse_file(path: Path, kind: FileKind, expected_year: str | None) -> list[Row]:
+def parse_file(path: Path, kind: FileKind, expected_year: str | None,
+               period: tuple[datetime, datetime] | None = None) -> list[Row]:
     text = path.read_text(encoding="utf-8", errors="replace")
-    return parse_text(text, kind, expected_year)
+    return parse_text(text, kind, expected_year, period)

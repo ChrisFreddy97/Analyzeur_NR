@@ -41,9 +41,33 @@ QToolBar QToolButton:hover {{ background: {GREEN_TINT}; color: {GREEN_DARK}; }}
 QToolBar QToolButton:disabled {{ color: #B0B8B3; }}
 QLabel#brand {{ color: {GREEN}; font-size: 15pt; font-weight: 700; padding: 0 14px 0 4px; }}
 
-QListWidget#nav {{ background: {WHITE}; border: none; border-right: 1px solid {BORDER};
-                   padding: 10px 8px; outline: 0; }}
-QListWidget#nav::item {{ padding: 9px 12px; border-radius: 8px; margin: 1px 0; color: {TEXT}; }}
+QFrame#sidebar {{ background: {WHITE}; border: none; border-right: 1px solid {BORDER}; }}
+QListWidget#nav {{ background: {WHITE}; border: none; padding: 4px 8px; outline: 0; }}
+QFrame#releveCard {{ background: {GREEN_TINT}; border: 1px solid {GREEN_SOFT}; border-radius: 12px; }}
+QLabel#releveNr {{ font-size: 12pt; font-weight: 700; color: {GREEN_DARK}; }}
+QLabel#releveInfo {{ color: {MUTED}; font-size: 9pt; }}
+QLabel#releveDays {{ background: {GREEN}; color: {WHITE}; border-radius: 10px; padding: 2px 10px;
+                    font-size: 9pt; font-weight: 600; }}
+QPushButton#closeReleve {{ background: transparent; border: none; color: {MUTED}; padding: 6px 10px; }}
+QPushButton#closeReleve:hover {{ color: #DC2626; background: #FEF2F2; border-radius: 8px; }}
+
+QPushButton#primary {{ background: {GREEN}; border: none; color: {WHITE}; font-weight: 600;
+                       font-size: 11pt; border-radius: 10px; padding: 10px 26px; }}
+QPushButton#primary:hover {{ background: {GREEN_DARK}; color: {WHITE}; }}
+QPushButton#ghost {{ background: transparent; border: 1px solid {BORDER}; border-radius: 8px;
+                     padding: 7px 10px; color: {GREEN_DARK}; font-weight: 600; }}
+QPushButton#ghost:hover {{ background: {GREEN_TINT}; border-color: {GREEN}; }}
+
+QLabel#heroTitle {{ font-size: 24pt; font-weight: 700; }}
+QLabel#heroSubtitle {{ color: {MUTED}; font-size: 11pt; }}
+QFrame#dropZone {{ background: {WHITE}; border: 2px dashed #B7DFC5; border-radius: 18px; }}
+QFrame#dropZone[active="true"] {{ background: {GREEN_TINT}; border-color: {GREEN}; }}
+QLabel#dropTitle {{ font-size: 13pt; font-weight: 600; }}
+QLabel#chipOk {{ background: {GREEN_SOFT}; color: {GREEN_DARK}; border-radius: 11px; padding: 3px 12px;
+                 font-weight: 600; font-size: 9pt; }}
+QLabel#chipSoon {{ background: {WHITE}; color: {MUTED}; border: 1px solid {BORDER}; border-radius: 11px;
+                   padding: 3px 12px; font-size: 9pt; }}
+QListWidget#nav::item {{ padding: 9px 12px; border-radius: 8px; margin: 1px 0; }}
 QListWidget#nav::item:hover {{ background: {GREEN_TINT}; }}
 QListWidget#nav::item:selected {{ background: {GREEN_SOFT}; color: {GREEN_DARK}; font-weight: 600; }}
 QListWidget#nav::item:disabled {{ color: {MUTED}; background: transparent; }}
@@ -63,6 +87,7 @@ QLabel#tileValue {{ font-size: 16pt; font-weight: 700; color: {GREEN_DARK}; }}
 QPushButton {{ background: {WHITE}; border: 1px solid {BORDER}; border-radius: 8px; padding: 5px 14px; }}
 QPushButton:hover {{ border-color: {GREEN}; color: {GREEN_DARK}; }}
 QPushButton:checked {{ background: {GREEN}; border-color: {GREEN}; color: {WHITE}; font-weight: 600; }}
+QPushButton:disabled {{ background: {PAGE}; border-color: {GRID}; color: #B8C0BB; }}
 QPushButton#link {{ border: none; color: {GREEN_DARK}; font-weight: 600; padding: 4px 6px; }}
 
 QComboBox {{ background: {WHITE}; border: 1px solid {BORDER}; border-radius: 8px; padding: 4px 10px; min-width: 120px; }}

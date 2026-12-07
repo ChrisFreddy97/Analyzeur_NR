@@ -11,7 +11,8 @@ from datetime import datetime, timedelta
 from enum import Enum
 
 from .constants import CLIENTS
-from .decoder import ClientEventRow, MeasureRow, NrEventRow, RechargeRow, Row
+from .decoder import ClientEventRow, MeasureRow, NrEventRow, RechargeRow, Row, TensionRow
+from .evenements import state_color
 from .releve import ReleveV2
 
 ALL = "TOUS"
@@ -35,9 +36,38 @@ class View(Enum):
 
 # Filtres de période proposés (jours) ; None = toute la relève
 PERIOD_FILTERS: list[tuple[str, int | None]] = [
-    ("7 j", 7), ("14 j", 14), ("30 j", 30), ("90 j", 90), ("Tout", None),
+    ("7 j", 7), ("14 j", 14), ("30 j", 30), ("60 j", 60), ("90 j", 90), ("Tout", None),
+]
+# Relèves V1 (souvent plusieurs mois) : mêmes filtres plus 6 mois et 1 an, sans « Tout » ; 1 an au
+# plus, comme l'analyse V1 de l'application
+PERIOD_FILTERS_V1: list[tuple[str, int | None]] = [
+    ("7 j", 7), ("14 j", 14), ("30 j", 30), ("60 j", 60), ("90 j", 90), ("6 mois", 180), ("1 an", 365),
 ]
 DEFAULT_PERIOD = 7  # comme l'application
+
+
+def period_filters(releve: ReleveV2) -> list[tuple[str, int | None]]:
+    return PERIOD_FILTERS_V1 if releve.version == "V1" else PERIOD_FILTERS
+
+
+def period_enabled(releve: ReleveV2, days: int | None) -> bool:
+    """Filtres disponibles : ceux plus courts que la relève, et le premier qui la couvre en entier
+    (relève de 32 jours : 7, 14, 30 et 60 j ; 90 j est grisé). « Tout » reste toujours disponible."""
+    filters = period_filters(releve)
+    if all(d != days for _, d in filters):
+        return False
+    if days is None:
+        return True
+    covering = min((d for _, d in filters if d is not None and d >= releve.total_days), default=None)
+    # Relève plus longue que tous les filtres (V1 de plus d'un an) : le plus long reste disponible
+    if covering is None and days == max(d for _, d in filters if d is not None):
+        return True
+    return days < releve.total_days or days == covering
+
+
+def valid_period(releve: ReleveV2, days: int | None) -> int | None:
+    """Le filtre demandé s'il est disponible pour cette relève, sinon le filtre par défaut."""
+    return days if period_enabled(releve, days) else DEFAULT_PERIOD
 
 STATE_FILTERS: dict[View, list[str]] = {
     View.EVNR: [ALL, "NORMAL", "Délestage Partiel", "Délestage Total"],
@@ -114,6 +144,8 @@ def build_table(
     if view is View.CREDIT:
         return _measures(releve, f"C{client}", days, "Val (Jours)", str,
                          f"Pas de fichier de crédit pour le client {client}")
+    if view is View.TENSION and releve.version == "V1":
+        return _tension_v1(releve, days)
     if view is View.TENSION:
         return _measures(releve, "T", days, "Val (V)", lambda v: f"{v / 1000.0:.1f}",
                          "Aucun fichier de tension (T_) dans la relève")
@@ -134,6 +166,22 @@ def _measures(releve: ReleveV2, key: str, days: int | None, header: str, fmt, mi
     for r in _in_period(releve.rows(key), releve, days):
         assert isinstance(r, MeasureRow)
         table.rows.append([r.date, r.time, fmt(r.value)])
+    return table
+
+
+def _tension_v1(releve: ReleveV2, days: int | None) -> Table:
+    """Relève V1 : chaque mesure a une valeur instantanée, un min et un max."""
+    table = Table(["Date", "Heure", "Val (V)", "Min (V)", "Max (V)"])
+    if not releve.has_file("T"):
+        table.empty_message = "Aucune donnée de tension (TENS) dans la relève"
+        return table
+
+    def v(x: int | None) -> str:
+        return f"{x / 1000.0:.2f}" if x is not None else "--"
+
+    for r in _in_period(releve.rows("T"), releve, days):
+        assert isinstance(r, TensionRow)
+        table.rows.append([r.date, r.time, v(r.value), v(r.low), v(r.high)])
     return table
 
 
@@ -175,8 +223,7 @@ def _nr_events(releve: ReleveV2, days: int | None, state: str) -> Table:
             continue
         i = len(table.rows)
         table.rows.append([r.date, r.time, r.etat, r.t_batt])
-        color = RED if "Total" in r.etat else ORANGE if "Partiel" in r.etat else GREEN
-        table.colors[(i, 2)] = color
+        table.colors[(i, 2)] = state_color(r.etat) or GREEN
     return table
 
 
@@ -194,8 +241,9 @@ def _client_events(releve: ReleveV2, days: int | None, state: str, client_filter
             continue
         i = len(table.rows)
         table.rows.append([r.date, r.time, f"Cl. {r.client}", r.etat, r.courant])
-        if "Surcharge" in r.etat or "Dépassée" in r.etat:
-            table.colors[(i, 3)] = RED
+        color = state_color(r.etat)
+        if color:
+            table.colors[(i, 3)] = color
     return table
 
 

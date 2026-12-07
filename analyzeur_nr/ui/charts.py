@@ -268,11 +268,11 @@ class LineChart(_ChartBase):
             p.drawPath(path)
             p.setPen(QPen(QColor(theme.WHITE), 1.5))
             p.setBrush(color)
-            # Points : tous s'il y en a peu ; sinon seulement les points isolés (sinon invisibles)
-            for seg in segments:
-                if len(pts) <= 40 or len(seg) == 1:
-                    for pt in seg:
-                        p.drawEllipse(pt, 3.5 if len(pts) <= 40 else 2.5, 3.5 if len(pts) <= 40 else 2.5)
+            # Tous les points, plus petits s'il y en a beaucoup
+            radius = 3.5 if len(pts) <= 40 else 2.8 if len(pts) <= 120 else 0
+            for seg in segments if radius else []:     # au-delà de 120 points : la courbe seule
+                for pt in seg:
+                    p.drawEllipse(pt, radius, radius)
             if self._hover is not None and self._hover < len(s.values) and s.values[self._hover] is not None:
                 p.drawEllipse(QPointF(xs[self._hover], y_of(s.values[self._hover])), 4.5, 4.5)
 
@@ -300,6 +300,8 @@ class BarChart(_ChartBase):
         self.value_label = ""          # ex. « Crédit » dans l'info-bulle
         self.bar_ratio = 0.62          # largeur des barres / place disponible
         self.rounded = True
+        self.zero_stub = 0.0           # hauteur (px) d'une barre à 0, pour que sa couleur se voie
+        self.notes: list[str] = []     # texte ajouté à l'info-bulle de chaque barre
 
     def set_data(self, labels: list[str], values: list[float], colors: list[str] | str,
                  ref_lines: list[RefLine] | None = None, legend: list[tuple[str, str]] | None = None) -> None:
@@ -331,21 +333,25 @@ class BarChart(_ChartBase):
             if self._hover is not None and i != self._hover:
                 color.setAlpha(170)
             p.setBrush(color)
-            top = y_of(v)
+            top = y_of(v) if v or not self.zero_stub else base - self.zero_stub
             rect = QRectF(x - w / 2, min(top, base), w, max(abs(base - top), 1))
             if self.rounded:
                 p.drawRoundedRect(rect, min(4, w / 3), min(4, w / 3))
             else:
                 p.drawRect(rect)
         if self._hover is not None and self._hover < len(xs):
-            x, top = xs[self._hover], y_of(self.values[self._hover])
+            v = self.values[self._hover]
+            x, top = xs[self._hover], y_of(v) if v or not self.zero_stub else base - self.zero_stub
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.setPen(QPen(QColor(255, 255, 255, 150), 2))
             p.drawRect(QRectF(x - w / 2, min(top, base), w, max(abs(base - top), 1)))
 
     def _tooltip(self, i: int) -> str:
         label = f"{self.value_label} : " if self.value_label else ""
-        return f"<b>{self.labels[i]}</b><br>{label}{_fmt(self.values[i], self.decimals)} {self.unit}"
+        text = f"<b>{self.labels[i]}</b><br>{label}{_fmt(self.values[i], self.decimals)} {self.unit}"
+        if i < len(self.notes) and self.notes[i]:
+            text += f"<br>{self.notes[i]}"
+        return text
 
 
 class SmoothAreaChart(_ChartBase):
@@ -404,8 +410,11 @@ class SmoothAreaChart(_ChartBase):
                           Qt.PenJoinStyle.RoundJoin))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawPath(line)
+        many = len(pts) > 120                    # beaucoup de jours : point seulement au survol
         for i, pt in enumerate(pts):
             big = i == self._hover
+            if many and not big:
+                continue
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(theme.WHITE))
             p.drawEllipse(pt, 6.5 if big else 5, 6.5 if big else 5)
@@ -450,10 +459,10 @@ class DistributionBar(QWidget):
 class HourlyChart(LineChart):
     """Courbes heure par heure sur plusieurs jours, au style du graphique « Énergie max journalière » :
     courbes lissées avec aire en dégradé, grille pointillée, axe 0 → max + 10 % (arrondi).
-    Séparateur et date à chaque minuit."""
+    Séparateur et date à chaque minuit. ``zero_based=False`` (tension) : axe ajusté aux valeurs."""
 
-    def __init__(self, unit: str = "", parent=None) -> None:
-        super().__init__(unit=unit, decimals=0, zero_based=True, parent=parent)
+    def __init__(self, unit: str = "", decimals: int = 0, zero_based: bool = True, parent=None) -> None:
+        super().__init__(unit=unit, decimals=decimals, zero_based=zero_based, parent=parent)
         self.break_gaps = True
         self.break_days = False        # True : une courbe par jour (cumul remis à 0 à minuit)
         self.hours: list = []          # datetime de chaque point
@@ -462,6 +471,10 @@ class HourlyChart(LineChart):
 
     def set_hours(self, hours: list, labels: list[str], series: list[Series]) -> None:
         self.hours = hours
+        if not self.zero_based:
+            self.y_max = None          # axe min → max avec une marge (_y_range)
+            self.set_data(labels, series)
+            return
         values = [v for s in series for v in s.values if v is not None]
         # max + 10 %, arrondi à une graduation ronde (ex. 93 -> 100, graduations de 20)
         top = max(max(values, default=0) * 1.1, 1.0)
@@ -486,7 +499,8 @@ class HourlyChart(LineChart):
 
     def _draw_data(self, p: QPainter, plot: QRectF, xs, y_of) -> None:
         n_points = len(xs)
-        show_points = n_points <= 48          # 2 jours au plus : tous les points
+        # Tous les points sont montrés ; plus petits quand l'intervalle est long (7 jours : 168 points)
+        outer, inner = (4.5, 3.2) if n_points <= 48 else (3.6, 2.5) if n_points <= 96 else (3.0, 2.0)
         for s in self.series:
             color = QColor(s.color)
             for seg in self._segments(xs, s.values, y_of):
@@ -514,10 +528,9 @@ class HourlyChart(LineChart):
                                   Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
                     p.setBrush(Qt.BrushStyle.NoBrush)
                     p.drawPath(line)
-                # Points cerclés de blanc : tous si l'intervalle est court, sinon les points isolés
-                if show_points or len(seg) == 1:
-                    for pt in seg:
-                        self._dot(p, pt, color, 4.5, 3.2)
+                # Points cerclés de blanc
+                for pt in seg:
+                    self._dot(p, pt, color, outer, inner)
             if self._hover is not None and self._hover < len(s.values) and s.values[self._hover] is not None:
                 self._dot(p, QPointF(xs[self._hover], y_of(s.values[self._hover])), color, 6.5, 4.5)
 
@@ -556,3 +569,84 @@ class HourlyChart(LineChart):
                     p.setPen(QColor(theme.MUTED))
                     p.drawText(QRectF(x - 20, plot.bottom() + 18, 40, 14),
                                Qt.AlignmentFlag.AlignHCenter, f"{h.hour}h")
+
+
+class EventStrip(QWidget):
+    """Frise des évènements : une ligne par type d'alerte, une case par jour (colorée si l'alerte a eu
+    lieu ce jour-là). Survol : nombre d'évènements et heures du premier et du dernier."""
+
+    ROW_H, ROW_GAP, AXIS_H = 16, 6, 20
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.days: list[str] = []
+        self.rows: list = []          # EventSummary (nom, couleur, per_day)
+        self.setMouseTracking(True)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
+    def set_data(self, days: list[str], rows: list) -> None:
+        self.days, self.rows = days, rows
+        self.setFixedHeight(len(rows) * (self.ROW_H + self.ROW_GAP) + self.AXIS_H)
+        self.update()
+
+    def _label_w(self) -> int:
+        fm = self.fontMetrics()
+        return max((fm.horizontalAdvance(r.name) for r in self.rows), default=0) + 16
+
+    def _cell_w(self) -> float:
+        return (self.width() - self._label_w()) / max(len(self.days), 1)
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        if not self.days:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        left, cw = self._label_w(), self._cell_w()
+        gap = 1.0 if cw >= 4 else 0.0
+        radius = min(3.0, cw / 3)
+        for r_i, row in enumerate(self.rows):
+            y = r_i * (self.ROW_H + self.ROW_GAP)
+            active = bool(row.per_day)
+            p.setPen(QColor(theme.TEXT if active else theme.MUTED))
+            p.drawText(QRectF(0, y, left - 8, self.ROW_H),
+                       int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), row.name)
+            p.setPen(Qt.PenStyle.NoPen)
+            for d_i, day in enumerate(self.days):
+                rect = QRectF(left + d_i * cw, y, max(cw - gap, 1.0), self.ROW_H)
+                p.setBrush(QColor(row.color if day in row.per_day else theme.GRID))
+                p.drawRoundedRect(rect, radius, radius)
+        # Axe des dates : environ une étiquette tous les 90 px
+        small = QFont(self.font())
+        small.setPointSizeF(max(self.font().pointSizeF() - 1.5, 7))
+        p.setFont(small)
+        p.setPen(QColor(theme.MUTED))
+        y = len(self.rows) * (self.ROW_H + self.ROW_GAP)
+        step = max(1, math.ceil(90 / max(cw, 0.1)))
+        for d_i in range(0, len(self.days), step):
+            x = left + d_i * cw
+            p.drawText(QRectF(x, y, 60, self.AXIS_H),
+                       int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), self.days[d_i][:5])
+        p.end()
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        pos = event.position()
+        left, cw = self._label_w(), self._cell_w()
+        d_i = int((pos.x() - left) // cw) if pos.x() >= left else -1
+        r_i = int(pos.y() // (self.ROW_H + self.ROW_GAP))
+        if not (0 <= d_i < len(self.days) and 0 <= r_i < len(self.rows)):
+            QToolTip.hideText()
+            return
+        day, row = self.days[d_i], self.rows[r_i]
+        info = row.per_day.get(day)
+        if info is None:
+            text = f"<b>{day}</b><br>{row.name} : aucun"
+        else:
+            hours = info.first if info.first == info.last else f"{info.first} → {info.last}"
+            text = (f"<b>{day}</b><br><span style='color:{row.color}'>●</span> {row.name}<br>"
+                    f"{info.count} évènement{'s' if info.count > 1 else ''} · {hours}")
+            if info.values.n:
+                text += f"<br>{info.values.described()}"
+        QToolTip.showText(event.globalPosition().toPoint(), text, self)
+
+    def leaveEvent(self, _event) -> None:  # noqa: N802
+        QToolTip.hideText()
