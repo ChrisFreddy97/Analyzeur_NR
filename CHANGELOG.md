@@ -3,7 +3,10 @@
 Numérotation `MAJEUR.MINEUR.CORRECTIF` : MINEUR pour de nouvelles analyses ou vues, CORRECTIF pour
 des corrections sans nouveauté. La version en tête doit être celle de `analyzeur_nr/__init__.py`.
 
-## 0.3.0 (07/12/2026)
+## 1.0.0 (07/12/2026)
+
+Première version distribuée à l'équipe (installeur Windows). Les versions 0.x étaient des
+versions de développement.
 
 - Installeur Windows (`TraitementRelevesNR-Setup-<version>.exe`) : installation sans droits
   administrateur, raccourcis menu Démarrer et bureau, désinstallation, mise à jour par-dessus

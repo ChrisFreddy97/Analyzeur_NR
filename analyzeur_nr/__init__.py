@@ -6,4 +6,4 @@ ajouter sa section en tête de CHANGELOG.md (un test vérifie que les deux conco
 """
 
 APP_NAME = "Traitement des relèves NR"
-__version__ = "0.3.0"
+__version__ = "1.0.0"

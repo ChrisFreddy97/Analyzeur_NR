@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 class VersionTest(unittest.TestCase):
     def test_format(self):
         self.assertRegex(analyzeur_nr.__version__, r"^\d+\.\d+\.\d+$")
-        self.assertEqual(version_numbers("0.3.0"), (0, 3, 0, 0))
+        self.assertEqual(version_numbers("1.0.0"), (1, 0, 0, 0))
 
     def test_changelog(self):
         # La première version de CHANGELOG.md doit être celle du logiciel

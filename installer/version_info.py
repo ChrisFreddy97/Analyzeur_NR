@@ -36,7 +36,7 @@ VSVersionInfo(
 
 
 def version_numbers(version: str = __version__) -> tuple[int, int, int, int]:
-    """« 0.3.0 » -> (0, 3, 0, 0), forme attendue par Windows."""
+    """« 1.0.0 » -> (1, 0, 0, 0), forme attendue par Windows."""
     parts = [int(p) for p in version.split(".")]
     return tuple((parts + [0, 0, 0, 0])[:4])  # type: ignore[return-value]
 

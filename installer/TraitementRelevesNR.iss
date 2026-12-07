@@ -1,6 +1,6 @@
 ﻿; Installeur Windows de « Traitement des relèves NR » (Inno Setup 6).
 ; Lancé par build.ps1, qui donne la version et l'icône :
-;   ISCC.exe /DAppVersion=0.3.0 /DAppIcon=<fichier .ico> installer\TraitementRelevesNR.iss
+;   ISCC.exe /DAppVersion=1.0.0 /DAppIcon=<fichier .ico> installer\TraitementRelevesNR.iss
 ; Installe le dossier dist\TraitementRelevesNR produit par PyInstaller.
 
 #ifndef AppVersion

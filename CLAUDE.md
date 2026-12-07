@@ -52,7 +52,7 @@ propre à l'analyseur, voulue par l'utilisateur hors des vues Technique et Comme
 clients, conso. par heure par défaut, 7 jours au plus ; et vue Tension horaire, juste en dessous, même style et
 même intervalle, sans cumul (`v2/horaire.py`, `ui/hourly_view.py`).
 
-Distribution (v0.3) : `build.ps1` = tests, PyInstaller (mode dossier, fichier de version
+Distribution (v1.0) : `build.ps1` = tests, PyInstaller (mode dossier, fichier de version
 `installer/version_info.py`) puis Inno Setup 6 (`installer/TraitementRelevesNR.iss`, installé par
 winget pour l'utilisateur) -> `dist\TraitementRelevesNR-Setup-<version>.exe`, à partager avec l'équipe.
 Installation sans droits admin ; `AppId` fixe (ne jamais le changer). Version : uniquement
